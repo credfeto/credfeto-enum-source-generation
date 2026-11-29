@@ -173,7 +173,7 @@ runs:
       run: |
         ARGS=(--ignore-scripts --no-fund --no-audit --no-progress)
         [ -n "$NPM_REGISTRY" ] && ARGS+=(--prefer-offline --registry="$NPM_REGISTRY")
-        npm install "${ARGS[@]}"
+        npm ci "${ARGS[@]}"
       env:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
 
