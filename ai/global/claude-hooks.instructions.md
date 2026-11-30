@@ -96,8 +96,13 @@ anywhere in the message.
 
 Tell the two apart by the message shape, not by guessing at a cause:
 
-- A **hook** denial names the hook and states a reason and a fix, in the shared form every hook
-  uses: `Blocked (command did not run - fix and retry, do not wait for it): <reason>`.
+- A **hook** denial names the hook and gives a reason, in one of two forms:
+  - **Outright**:
+    `Blocked outright (command did not run - stop and report this message verbatim, do not wait for it; do not reach the same outcome by another tool, language, container or file rewrite): <reason>`.
+    Stop and report it; never route around it.
+  - **Fix and retry**:
+    `Blocked (command did not run - fix and retry only in the exact form this message names, do not wait for it): <reason>`.
+    Retry only in the form the message names.
 - A **permission** denial names no hook, states no rule, and gives no fix, typically just
   `Permission to use Bash has been denied because Claude Code is running in don't ask mode.`
   Read literally, it means that one command was refused, not Bash as a whole; see
