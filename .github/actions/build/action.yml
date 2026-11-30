@@ -82,15 +82,22 @@ inputs:
     description: "Sleet feed to push packages to"
     required: false
   dotnet-docker-platform:
-    description: "Dotnet docker platform (e.g. linux-arm64)"
+    description: >-
+      Deprecated for repositories with a Dockerfile, where it is derived from the runner (or from
+      dotnet-container-platform) and a set value logs a warning. Dotnet docker platform (e.g. linux-arm64)
     required: false
   dotnet-container-platform:
-    description: "Docker container platform (e.g. linux/arm64)"
+    description: >-
+      Deprecated for repositories with a Dockerfile, where it is derived from the runner (or from
+      dotnet-docker-platform) and a set value logs a warning. Docker container platform (e.g. linux/arm64)
     required: false
 
   # DEPLOYMENT
   project-to-publish:
-    description: "Package (root) to deploy"
+    description: >-
+      Package (root) to deploy: the project's directory relative to src/. Deprecated for
+      repositories with a Dockerfile, where it is detected and a set value logs a warning; still
+      names the npm content package, which logs no warning
     required: false
 
   # AWS
@@ -135,10 +142,14 @@ inputs:
     description: "Docker access token"
     required: true
   docker-app-owner:
-    description: "docker app owner"
-    required: true
+    description: >-
+      Deprecated: derived from the repository owner ('funfair' for funfair-tech); a set value
+      still wins and logs a warning. Docker app owner
+    required: false
   docker-app-name:
-    description: "docker app name"
+    description: >-
+      Docker app name; required on a published build of a repository with a Dockerfile, and
+      defaults to the repository name on an unpublished build
     required: true
   build-tag:
     description: "Build tag"
@@ -274,10 +285,25 @@ runs:
       env:
         CHECK_FILES_OUTPUTS: "${{toJSON(steps.check_files.outputs)}}"
 
-    # Unpublished builds (pull requests from forks) may run without repository variables, so they
-    # fall back to values derived from the repository: whether an image is built must depend on
-    # the repository containing a Dockerfile, never on which variables reached the run. Published
-    # builds keep the given values unchanged.
+    # A root Dockerfile in a dotnet repository is the only thing that decides whether an image is
+    # built, never which variables reached the run: with one, the project and platforms are
+    # detected and every setting must resolve or the build fails. Without one, the detected values
+    # are empty and the given project and platforms are used as before. The app name is never
+    # guessed on a published build, because the SQL and CloudFormation deploys key off it; unpublished
+    # builds (pull requests from forks) may run without repository variables, so they fall back to
+    # the repository name and, without a Dockerfile, to the x64 platforms.
+    - name: "Detect publishable project and platforms"
+      id: publishable
+      if: steps.check_files.outputs.DOTNET_EXIST == 'true'
+      uses: ./.github/actions/detect-dotnet-publishable
+      with:
+        project-to-publish: "${{inputs.project-to-publish}}"
+        docker-platform: "${{inputs.dotnet-docker-platform}}"
+        container-platform: "${{inputs.dotnet-container-platform}}"
+        npm-content-package: >-
+          ${{steps.check_files.outputs.NPM_SIGNING_EXIST == 'true'
+          && (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true')}}
+
     - name: "Resolve Docker image settings"
       id: docker_image
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -290,37 +316,42 @@ runs:
         APP_NAME: "${{inputs.docker-app-name}}"
         DOCKER_PLATFORM: "${{inputs.dotnet-docker-platform}}"
         CONTAINER_PLATFORM: "${{inputs.dotnet-container-platform}}"
+        DETECTED_PROJECT: "${{steps.publishable.outputs.project}}"
+        DETECTED_DOCKER_PLATFORM: "${{steps.publishable.outputs.docker-platform}}"
+        DETECTED_CONTAINER_PLATFORM: "${{steps.publishable.outputs.container-platform}}"
       with:
         script: |
+          const oneLine = value => value.replace(/[\r\n]/g, ' ');
           const derive = process.env.PUBLISH.toLowerCase() === 'false';
           const resolve = (value, fallback) => value || (derive ? fallback : '');
+
+          const owner = context.repo.owner.toLowerCase();
+          const derivedOwner = owner === 'funfair-tech' ? 'funfair' : owner;
+          const setOwner = process.env.APP_OWNER;
+          if (setOwner) {
+            const comparison = setOwner === derivedOwner
+              ? 'which matches the value derived from the repository owner'
+              : `which differs from '${derivedOwner}' derived from the repository owner`;
+            core.warning(`⚠️ DOCKER_APP_OWNER is deprecated and will be removed: it is set to '${oneLine(setOwner)}', ${comparison}`);
+          }
+
           const settings = {
-            'app-owner': resolve(process.env.APP_OWNER, context.repo.owner.toLowerCase()),
+            'project-to-publish': process.env.DETECTED_PROJECT || process.env.PROJECT_TO_PUBLISH,
+            'app-owner': setOwner || derivedOwner,
             'app-name': resolve(process.env.APP_NAME, context.repo.repo.toLowerCase()),
-            'docker-platform': resolve(process.env.DOCKER_PLATFORM, 'linux-x64'),
-            'container-platform': resolve(process.env.CONTAINER_PLATFORM, 'linux/amd64'),
+            'docker-platform': process.env.DETECTED_DOCKER_PLATFORM || resolve(process.env.DOCKER_PLATFORM, 'linux-x64'),
+            'container-platform': process.env.DETECTED_CONTAINER_PLATFORM || resolve(process.env.CONTAINER_PLATFORM, 'linux/amd64'),
           };
           for (const [name, value] of Object.entries(settings)) {
             core.setOutput(name, value);
-            core.info(`${name}: ${value.replace(/[\r\n]/g, ' ')}`);
+            core.info(`${name}: ${oneLine(value)}`);
           }
 
           const imageExpected = process.env.DOTNET_EXIST === 'true' && process.env.DOCKERFILE_EXIST === 'true';
           if (!imageExpected) {
             core.info('ℹ️ No Dockerfile for a dotnet build: no Docker image expected');
-            return;
-          }
-
-          const gateMissing = Object.entries({
-            'docker-app-owner': settings['app-owner'],
-            'docker-app-name': settings['app-name'],
-            'dotnet-docker-platform': settings['docker-platform'],
-          }).filter(([, value]) => !value).map(([name]) => name);
-          // When deriving, every gate setting has a fallback, so project-to-publish is the only one that can be missing.
-          if (derive && !process.env.PROJECT_TO_PUBLISH) {
-            core.setFailed('❌ A Docker image is expected, but project-to-publish is not set and cannot be derived from the repository');
-          } else if (gateMissing.length > 0) {
-            core.warning(`⚠️ A Docker image is expected, but ${gateMissing.join(', ')} is not set: the image will not be built`);
+          } else if (!settings['app-name']) {
+            core.setFailed('❌ A Docker image is expected, but docker-app-name (DOCKER_APP_NAME) is not set; it is never derived on a published build');
           } else {
             core.info('✅ Docker image settings resolved');
           }
@@ -544,7 +575,7 @@ runs:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
         github-token: "${{inputs.github-token}}"
-        project-to-publish: "${{inputs.project-to-publish}}"
+        project-to-publish: "${{steps.docker_image.outputs.project-to-publish}}"
         dotnet-docker-platform: "${{steps.docker_image.outputs.docker-platform}}"
 
     ############################################################################################################
@@ -618,9 +649,7 @@ runs:
     - name: "Copy docker: Dockerfile"
       if: |-
         steps.check_files.outputs.DOTNET_EXIST == 'true' &&
-        steps.check_files.outputs.DOCKERFILE_EXIST == 'true' &&
-        steps.docker_image.outputs.app-name != '' &&
-        steps.docker_image.outputs.docker-platform != ''
+        steps.check_files.outputs.DOCKERFILE_EXIST == 'true'
       shell: bash
       run: cp "$GITHUB_WORKSPACE/Dockerfile" "$GITHUB_WORKSPACE/server-dist/$DOTNET_DOCKER_PLATFORM"
       env:
@@ -629,9 +658,8 @@ runs:
     - name: "Copy docker: healthcheck"
       if: |-
         steps.check_files.outputs.DOTNET_EXIST == 'true' &&
-        steps.check_files.outputs.HEALTHCHECK_EXIST == 'true' &&
-        steps.docker_image.outputs.app-name != '' &&
-        steps.docker_image.outputs.docker-platform != ''
+        steps.check_files.outputs.DOCKERFILE_EXIST == 'true' &&
+        steps.check_files.outputs.HEALTHCHECK_EXIST == 'true'
       shell: bash
       run: cp "$GITHUB_WORKSPACE/healthcheck" "$GITHUB_WORKSPACE/server-dist/$DOTNET_DOCKER_PLATFORM"
       env:
@@ -640,10 +668,7 @@ runs:
     - name: "Dotnet: Build Docker Container"
       if: |-
         steps.check_files.outputs.DOTNET_EXIST == 'true' &&
-        steps.check_files.outputs.DOCKERFILE_EXIST == 'true' &&
-        steps.docker_image.outputs.app-owner != '' &&
-        steps.docker_image.outputs.app-name != '' &&
-        steps.docker_image.outputs.docker-platform != ''
+        steps.check_files.outputs.DOCKERFILE_EXIST == 'true'
       uses: ./.github/actions/docker-build-to-registry
       with:
         deploy: "${{inputs.publish == 'true' && env.DEPLOY || 'false'}}"
