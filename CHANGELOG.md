@@ -71,7 +71,7 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 ## [1.2.159] - 2026-11-14
 ### Changed
 - Dependencies - Updated FunFair.CodeAnalysis to 7.2.25.2636
-- Target .NET 11 (net11.0) with runtime-async enabled, retarget the Attributes project to multi-target net11.0, fix MSBuild path separators to use forward slashes, and adjust netstandard facade handling in the Tests and Benchmark.Tests projects
+- Target .NET 11 (net11.0) with runtime-async, multi-target Attributes, fix MSBuild path separators
 - SDK - Updated DotNet SDK to 11.0.100
 - Dependencies - Updated Meziantou.Analyzer to 3.0.339
 - Dependencies - Updated Microsoft.CodeAnalysis.Analyzers to 5.12.0
@@ -108,7 +108,7 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.155] - 2026-09-14
 ### Fixed
-- Added AOT test dispatchers to ClassEnumGenerationTests and EnumGenerationTests required by the updated FunFair.Test.Source.Generator analyzer
+- Added AOT test dispatchers to ClassEnumGenerationTests and EnumGenerationTests
 ### Changed
 - Dependencies - Updated Nullable.Extended.Analyzer to 1.16.6891
 - Dependencies - Updated SonarAnalyzer.CSharp to 10.34.0.3385
@@ -125,9 +125,9 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.153] - 2026-09-05
 ### Fixed
-- Fixed a race condition where multiple concurrent compiles wrote to the same Roslyn analyzer SARIF output path, corrupting the JSON and failing the build
-- Fixed test project build failures (CS0433 duplicate types, CA1822) caused by the FunFair.Test.Common 6.4.0.2617 upgrade pulling in AOT xunit packages
-- Fixed missing IncludeAssets on several PackageReference entries flagged by a newer FunFair.BuildCheck rule
+- Fixed concurrent compiles writing the same Roslyn analyzer SARIF output path and failing the build
+- Fixed test build failures (CS0433, CA1822) from the FunFair.Test.Common 6.4.0.2617 upgrade
+- Fixed missing IncludeAssets on PackageReference entries flagged by a newer FunFair.BuildCheck rule
 ### Changed
 - Dependencies - Updated Microsoft.CodeAnalysis.Analyzers to 5.9.0
 - Dependencies - Updated Microsoft.CodeAnalysis.CSharp to 5.9.0
@@ -145,7 +145,7 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.152] - 2026-08-20
 ### Changed
-- Replaced duplicated source-generator plumbing (CodeBuilder, LiteralString, RuleHelpers, SupportedDiagnosticsList, SymbolExtensions, TypeInfoExtensions) with the shared Credfeto.SourceGeneration.Helpers NuGet package
+- Replaced duplicated generator plumbing with the shared Credfeto.SourceGeneration.Helpers package
 - SDK - Updated DotNet SDK to 10.0.400
 ### Removed
 - Dropped net9.0 support; all projects now target net10.0 exclusively.
@@ -157,7 +157,7 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.150] - 2026-07-11
 ### Changed
-- Optimised incremental source generator pipeline: lifted GenerationOptions computation to compilation level, switched class extraction to ForAttributeWithMetadataName, fixed GetTypeByMetadataName lookup
+- Optimised the incremental generator pipeline and fixed the GetTypeByMetadataName lookup
 - Dependencies - Updated Microsoft.CodeAnalysis.Analyzers to 5.6.0
 - Dependencies - Updated Microsoft.CodeAnalysis.CSharp to 5.6.0
 - Dependencies - Updated SonarAnalyzer.CSharp to 10.28.0.143324
@@ -195,8 +195,8 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.145] - 2026-06-09
 ### Added
-- Unit test project for Credfeto.Enumeration.Source.Generation.Attributes to achieve 100% code coverage
-- Unit test project for Credfeto.Enumeration.Source.Generation.Generics with 100% line, branch, and method coverage
+- Unit test project for Credfeto.Enumeration.Source.Generation.Attributes with 100% code coverage
+- Unit test project for Credfeto.Enumeration.Source.Generation.Generics with 100% coverage
 - Unit test project for Credfeto.Enumeration.Source.Generation to achieve 100% code coverage
 ### Changed
 - Dependencies - Updated SonarAnalyzer.CSharp to 10.27.0.140913
@@ -214,9 +214,9 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [1.2.143] - 2026-05-20
 ### Added
-- Added IsDefined unit tests; improved GetName and GetDescription test coverage with parameterised tests and obsolete/unknown value cases
+- Added IsDefined unit tests and improved GetName and GetDescription test coverage
 ### Fixed
-- Replaced SuppressMessage attributes that are now prohibited by FunFair.CodeAnalysis 7.2.0.1978 with proper fixes
+- Replaced SuppressMessage attributes prohibited by FunFair.CodeAnalysis 7.2.0.1978 with proper fixes
 ### Changed
 - Dependencies - Updated FunFair.CodeAnalysis to 7.2.0.1978
 - Dependencies - Updated FunFair.Test.Common to 6.2.23.2204
