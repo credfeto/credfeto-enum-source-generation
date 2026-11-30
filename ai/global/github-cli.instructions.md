@@ -222,6 +222,8 @@ cfwf pr reopen --repo <owner>/<repo> --pr <number> [--body-file <file|->]
 
 Labels are in [Labels](#labels). Never mark a PR ready, convert it to draft, or turn auto-merge on or off by any route other than `cfwf pr hand-off` and `cfwf pr take-back`: they and `cfwf pr take-back` do those steps, in the safe order, together with the board and the review record. Judge each `cfwf` command by its exit code, as `cfwf help <command>` documents it.
 
+Squash-merging a PR is prohibited and must never be proposed; see [No Squashing](git-rebasing.instructions.md#no-squashing-mandatory).
+
 ## Labels
 
 ```bash
