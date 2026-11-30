@@ -11,6 +11,7 @@ If a hook, formatter, commit message validation, linting or formatting rule, or 
 - **Never create an empty commit.** Verify `git -C <dir> diff --cached --name-only` lists at least one file before running `git commit`.
 - Never amend an existing commit; always create a new one.
   - **Exception:** for a commit that has not yet been pushed to `origin`, the commit message may be amended (e.g. to fix wording or apply [Commit Message Format](#commit-message-format)). The set of files in the commit and their content must never be changed by such an amend, only the message.
+- Never fold separate changes into one commit (by amend or otherwise) and never squash; see [No Squashing](git-rebasing.instructions.md#no-squashing-mandatory).
 - Commit from a working tree that holds exactly one change, per [One change at a time](task-workflow.instructions.md#one-change-at-a-time). Never split a tree holding several changes into commits by file or by hunk; hand it back to the Orchestrator instead.
 - Push to `origin` after every commit, or once after a run of consecutive commits when pushes are batched; the branch is always pushed before PR Submitter or CI Monitor runs and before the session ends.
 - **Never bypass hooks or formatters.**
