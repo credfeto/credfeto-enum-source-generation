@@ -12,6 +12,15 @@ If already on the correct, existing work branch for this task (i.e. resuming wor
 
 A branch just created fresh from an up-to-date `main` doesn't need this; it starts current by construction.
 
+## No Squashing (MANDATORY)
+
+Never squash commits, and never propose or offer squashing, for any reason, including reducing the number of rebase conflict stops or tidying the history. Every commit is kept and replayed individually.
+
+- **P1.** Never combine commits: no `squash`, `fixup` or `--autosquash` in an interactive rebase, no `git merge --squash`, and no `git reset --soft` followed by a single commit.
+- **P2.** Never use `git commit --amend` to fold separate changes into one commit; see [Commit Rules](git-commits.instructions.md#commit-rules-mandatory).
+- **P3.** Never squash-merge a PR, and never propose it; see [github-cli.instructions.md](github-cli.instructions.md).
+- **P4.** A plain rebase that replays every commit unchanged remains allowed, under [Force-Pushing a Rebased Branch](#force-pushing-a-rebased-branch-mandatory). Resolve each conflict stop as it comes; never offer squashing as a shortcut.
+
 ## After Every Rebase (MANDATORY)
 
 A rebase pulls in unknown content from `origin/main` (other people's commits, plus any conflict resolutions), so every rebase, of any form and for any reason, leaves the branch unverified until this check passes. It applies to every rebase in a session, not only the first one. The [Rebase Agent](agent-roles.instructions.md#rebase-agent) does not run it itself, so the Orchestrator runs it as the Post-Rebase Check once the rebase is complete, or the role that performed the rebase directly runs it itself. The Orchestrator never implements directly, so it hands every fix, commit and push to the [review-fix route](task-workflow.instructions.md#review-fix-route) (Code Fixer, Code Tester, Committer, PR Submitter, CI Monitor) rather than editing files itself.
