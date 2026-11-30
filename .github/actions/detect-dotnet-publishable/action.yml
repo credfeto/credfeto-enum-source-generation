@@ -1,0 +1,163 @@
+--- # Detect the dotnet project to publish into a Docker image and the platforms to build it for
+# Maintain in repo: funfair-server-template
+name: "Detect Dotnet Publishable"
+description: >-
+  Detects the project under src/ to publish into a Docker image and the platforms to build it for,
+  when the repository has a root Dockerfile; fails when an expected image cannot be resolved. All
+  outputs are empty when there is no root Dockerfile
+inputs:
+  project-to-publish:
+    description: >-
+      Deprecated: the project's directory relative to src/; when set it wins over the detected
+      project and logs a deprecation warning
+    required: false
+    default: ""
+  docker-platform:
+    description: >-
+      Deprecated: dotnet runtime identifier (linux-x64 or linux-arm64); when set it wins over the
+      runner's and logs a deprecation warning
+    required: false
+    default: ""
+  container-platform:
+    description: >-
+      Deprecated: Docker container platform (linux/amd64 or linux/arm64); when set it wins over the
+      runner's and logs a deprecation warning
+    required: false
+    default: ""
+  npm-content-package:
+    description: >-
+      Whether project-to-publish also names an npm content package ('true' or 'false'); that use is
+      not deprecated, so a set project-to-publish logs no warning
+    required: false
+    default: "false"
+
+outputs:
+  project:
+    description: "Project directory relative to src/ to publish, or empty when there is no root Dockerfile"
+    value: "${{steps.detect.outputs.project}}"
+  docker-platform:
+    description: "Dotnet runtime identifier to publish for, or empty when there is no root Dockerfile"
+    value: "${{steps.detect.outputs.docker-platform}}"
+  container-platform:
+    description: "Docker container platform to build for, or empty when there is no root Dockerfile"
+    value: "${{steps.detect.outputs.container-platform}}"
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Detect publishable project and platforms"
+      id: detect
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        PROJECT_TO_PUBLISH: "${{inputs.project-to-publish}}"
+        DOCKER_PLATFORM: "${{inputs.docker-platform}}"
+        CONTAINER_PLATFORM: "${{inputs.container-platform}}"
+        NPM_CONTENT_PACKAGE: "${{inputs.npm-content-package}}"
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          const workspace = process.env.GITHUB_WORKSPACE;
+          if (!fs.existsSync(path.join(workspace, 'Dockerfile'))) {
+            core.info('ℹ️ No root Dockerfile: no Docker image expected, nothing to detect');
+            return;
+          }
+
+          const oneLine = value => value.replace(/[\r\n]/g, ' ');
+          const failures = [];
+
+          const deprecated = (variable, value, derived, source) => {
+            const comparison = derived
+              ? (value === derived ? `which matches the value derived ${source}` : `which differs from '${derived}' derived ${source}`)
+              : `and no value can be derived ${source}`;
+            core.warning(`⚠️ ${variable} is deprecated and will be removed: it is set to '${oneLine(value)}', ${comparison}`);
+          };
+
+          const findProjectFiles = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+            const full = path.join(dir, entry.name);
+            if (entry.isDirectory()) {
+              return ['bin', 'obj', 'node_modules'].includes(entry.name) || entry.name.startsWith('.') ? [] : findProjectFiles(full);
+            }
+            return entry.isFile() && entry.name.toLowerCase().endsWith('.csproj') ? [full] : [];
+          });
+
+          // Only properties written in the project file itself count: Directory.Build.props and conditions are not evaluated.
+          const hasProperty = (content, name, value) =>
+            [...content.matchAll(new RegExp(`<${name}(?:\\s[^>]*)?>([^<]*)</${name}\\s*>`, 'gi'))]
+              .some(match => match[1].trim().toLowerCase() === value);
+
+          const isPublishable = file => {
+            const content = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+            return hasProperty(content, 'OutputType', 'exe') &&
+              hasProperty(content, 'IsPublishable', 'true') &&
+              !hasProperty(content, 'IsTool', 'true') &&
+              !hasProperty(content, 'PackAsTool', 'true');
+          };
+
+          const srcDir = path.join(workspace, 'src');
+          const candidates = (fs.existsSync(srcDir) ? findProjectFiles(srcDir) : [])
+            .filter(isPublishable)
+            .map(file => path.relative(srcDir, path.dirname(file)).split(path.sep).join('/'))
+            .sort();
+          const detectedProject = candidates.length === 1 ? candidates[0] : '';
+          const candidateProblem = candidates.length === 0
+            ? 'no .csproj under src/ sets OutputType Exe and IsPublishable true without IsTool or PackAsTool true'
+            : `several projects under src/ are publishable: ${candidates.join(', ')}`;
+
+          const setProject = process.env.PROJECT_TO_PUBLISH;
+          if (setProject) {
+            if (process.env.NPM_CONTENT_PACKAGE !== 'true') {
+              deprecated('PROJECT_TO_PUBLISH', setProject, detectedProject, detectedProject ? 'from src/' : `from src/ (${candidateProblem})`);
+            }
+          } else if (!detectedProject) {
+            failures.push(`the project to publish cannot be detected: ${candidateProblem}`);
+          }
+          const project = setProject || detectedProject;
+
+          const platforms = [
+            { os: 'Linux', arch: 'X64', docker: 'linux-x64', container: 'linux/amd64' },
+            { os: 'Linux', arch: 'ARM64', docker: 'linux-arm64', container: 'linux/arm64' },
+          ];
+          const runner = `${process.env.RUNNER_OS}/${process.env.RUNNER_ARCH}`;
+          const runnerPlatform = platforms.find(p => p.os === process.env.RUNNER_OS && p.arch === process.env.RUNNER_ARCH);
+          const runnerSource = `from the ${runner} runner`;
+          const setDocker = process.env.DOCKER_PLATFORM;
+          const setContainer = process.env.CONTAINER_PLATFORM;
+          if (setDocker) {
+            deprecated('DOTNET_DOCKER_PLATFORM', setDocker, runnerPlatform?.docker, runnerSource);
+          }
+          if (setContainer) {
+            deprecated('DOTNET_CONTAINER_PLATFORM', setContainer, runnerPlatform?.container, runnerSource);
+          }
+
+          let dockerPlatform = setDocker;
+          let containerPlatform = setContainer;
+          if (setDocker && !setContainer) {
+            containerPlatform = platforms.find(p => p.docker === setDocker)?.container ?? '';
+            if (!containerPlatform) {
+              failures.push(`no container platform is known for DOTNET_DOCKER_PLATFORM '${oneLine(setDocker)}'`);
+            }
+          } else if (setContainer && !setDocker) {
+            dockerPlatform = platforms.find(p => p.container === setContainer)?.docker ?? '';
+            if (!dockerPlatform) {
+              failures.push(`no docker platform is known for DOTNET_CONTAINER_PLATFORM '${oneLine(setContainer)}'`);
+            }
+          } else if (!setDocker && !setContainer) {
+            dockerPlatform = runnerPlatform?.docker ?? '';
+            containerPlatform = runnerPlatform?.container ?? '';
+            if (!runnerPlatform) {
+              failures.push(`the platforms cannot be derived from the unsupported ${runner} runner`);
+            }
+          }
+
+          if (failures.length > 0) {
+            core.setFailed(`❌ A Docker image is expected, but ${failures.join('; ')}`);
+            return;
+          }
+
+          const resolved = { project, 'docker-platform': dockerPlatform, 'container-platform': containerPlatform };
+          for (const [name, value] of Object.entries(resolved)) {
+            core.setOutput(name, value);
+            core.info(`✅ ${name}: ${oneLine(value)}`);
+          }
