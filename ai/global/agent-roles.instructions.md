@@ -604,6 +604,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 
 ## Rebase Agent
 
+- Never squash or fixup commits, and never offer squashing to reduce conflict stops; replay every commit, per [No Squashing](git-rebasing.instructions.md#no-squashing-mandatory). The Orchestrator follows the same rule and never proposes squashing or squash-merging.
 - Rebase the named branch onto `origin/main`, only after the pre-rebase checks in [Force-Pushing a Rebased Branch](git-rebasing.instructions.md#force-pushing-a-rebased-branch-mandatory) pass: refuse `main`, `master`, `develop`, `release/*` and any other shared branch, and confirm `refs/heads/<branch>` equals `refs/remotes/origin/<branch>` after fetching. If either check fails, stop and ask; do not rebase.
 - CHANGELOG conflicts: keep entries from both sides.
 - Version conflicts in dependency manifests, action pins, or runtime versions: take the latest secure candidate per [git-rebasing.instructions.md](git-rebasing.instructions.md#resolving-version-conflicts-when-merging-or-rebasing). If the chosen version breaks the build, report to Orchestrator; fixing build breakage is not the Rebase Agent's job.
