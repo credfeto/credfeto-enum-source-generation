@@ -243,6 +243,7 @@ Use the minimum depth and tag fetching the job requires:
 - Use `concurrency:` with `cancel-in-progress: true` on push-triggered feature-branch workflows.
 - Use `cancel-in-progress: false` on release or dependency-merge workflows.
 - Check required secrets with an explicit `run:` step before any dependent operation; fail fast with a clear error.
+- YAML lists in workflow and action files follow [List Sort Order Comments](code-quality.instructions.md#list-sort-order-comments-mandatory).
 
 ## Collapsing Multi-Step Groups
 
