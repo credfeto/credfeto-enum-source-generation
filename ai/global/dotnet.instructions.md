@@ -373,6 +373,7 @@ Use `AddMockedService<T>()` in tests deriving from `DependencyInjectionTestsBase
 
 - One type per file: class, record, struct, interface, or enum.
 - File name must match the type name exactly (e.g. `FooBar.cs` for `class FooBar`).
+- Collection literals and initialisers, and item lists in project files, follow [List Sort Order Comments](code-quality.instructions.md#list-sort-order-comments-mandatory).
 
 ## Data Types: Prefer Records over Classes
 
