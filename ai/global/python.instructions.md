@@ -22,3 +22,4 @@
 - Generated code must be **Pythonic**: follow PEP 8 and use idiomatic constructs (context managers, comprehensions, generators, dataclasses, `enumerate`/`zip`, f-strings, etc.) rather than direct translations of patterns from other languages.
 - Code must be **highly modular**: small, single-responsibility functions, classes, and modules rather than large monolithic ones.
 - Code must be written to be **easily testable and mockable**: prefer dependency injection over hard-coded globals/singletons, and keep I/O, network, and filesystem access at the edges so business logic can be tested and mocked in isolation.
+- List, tuple and set literals follow [List Sort Order Comments](code-quality.instructions.md#list-sort-order-comments-mandatory).
