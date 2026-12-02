@@ -158,6 +158,34 @@ Do not suppress or ignore deprecation warnings.
 - The only acceptable inline comments explain a non-obvious **why**: a hidden constraint, a subtle invariant, a deliberate workaround for a known bug. If removing the comment would not confuse a future reader, do not write it.
 - Do not write comments that describe what the code does; well-named identifiers already do that.
 - Do not reference the current task, issue, PR, or caller in comments; those belong in the commit message or PR description and rot as the codebase evolves.
+- A sort order comment above a list is always required and is not covered by the restrictions above; see [List Sort Order Comments](#list-sort-order-comments-mandatory).
+
+## List Sort Order Comments (MANDATORY)
+
+Lists with no stated order collect entries wherever each author puts them: at the end, next to a similar entry, or re-sorted some other way. Diffs get noisy, the same list ends up ordered differently across repositories, and nothing tells a reviewer or an agent which order is correct.
+
+- **P1.** Every list in code has a comment immediately above it that states its sort order. This covers array and collection literals and initialisers, and lists in configuration files such as YAML, JSON with comments, project files and workflow files.
+- **P2.** When adding, removing or editing an entry, keep the list in the order its comment states.
+- **P3.** When a list has no sort order comment, first look for an order the list already follows: a priority or precedence field on the entries, an order the consuming code relies on (execution or evaluation order, first match wins), or an order the surrounding code or documentation defines. If one exists, add a comment naming it and keep the list in that order; do not sort it alphabetically.
+- **P4.** Only when no defined order exists, add the default comment (alphabetical, ascending, case-insensitive) and sort the list to match.
+- **P5.** File formats that cannot hold comments, such as plain JSON, are exempt: keep whatever order the file already has.
+
+A found order, where entries are tried in priority order:
+
+```csharp
+// Sort order: Priority, highest first (first match wins)
+private static readonly IReadOnlyList<IRule> Rules = [new BlockedRule(), new UrgentRule(), new DefaultRule()];
+```
+
+The default order, where nothing depends on the order:
+
+```yaml
+# Sort order: alphabetical, ascending, case-insensitive
+labels:
+  - bug
+  - Documentation
+  - enhancement
+```
 
 ## Code Complexity
 
