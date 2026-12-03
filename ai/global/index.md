@@ -67,6 +67,6 @@ These contain code examples only. Load them when actively writing or modifying t
 | [shell.firewall.examples.md](shell.firewall.examples.md) | Writing firewall scripts: provides `allow_ipv4`, `allow_ipv6`, `open_port_for_private_networks` implementations |
 | [github-workflows.examples.md](github-workflows.examples.md) | Creating or scaffolding a local composite action: provides action template, explicit inputs, env-var validation step |
 | [sql.examples.md](sql.examples.md) | Writing SQL or database connection scripts: provides `.database` file format, `sqlcmd` invocation, and `SET STATISTICS` baseline template |
-| [dotnet.examples.md](dotnet.examples.md) | Writing .NET DI setup tests, or source-generated logging that needs an `IsEnabled` guard: provides `AddMockedService` and `IOptions` patterns, and the public-wrapper plus private `[LoggerMessage]` guard pattern |
+| [dotnet.examples.md](dotnet.examples.md) | Writing .NET DI setup tests, source-generated logging that needs an `IsEnabled` guard, or any .NET unit test: provides `AddMockedService` and `IOptions` patterns, the public-wrapper plus private `[LoggerMessage]` guard pattern, and unfalsifiable tests beside their rewritten behaviour tests and the legitimate exceptions |
 | [git.examples.md](git.examples.md) | Filing a template rule escalation issue: provides the `cfwf issue create` command |
 | [learnings.examples.md](learnings.examples.md) | Recording a learning-capture or tooling-fix note in the knowledge-base MCP: provides the note templates |
