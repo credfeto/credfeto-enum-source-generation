@@ -1,0 +1,37 @@
+--- # Fail if the only file the pull request changes is the changelog
+# Maintain in repo: funfair-server-template
+name: "Check Not Changelog Only"
+description: "Fails if every file changed against the merge base with base-ref is CHANGELOG.md or src/CHANGELOG.md"
+
+inputs:
+  base-ref:
+    description: "Base branch the pull request targets; origin/<base-ref> must be fetched"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: "Check for a changelog-only change"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        BASE_REF: "${{inputs.base-ref}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+          const baseRef = process.env.BASE_REF ?? '';
+          let output;
+          try {
+            const args = ['diff', '--name-only', '--no-renames', '--merge-base', `origin/${baseRef}`, 'HEAD'];
+            output = execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+          } catch {
+            core.setFailed(`❌ Failed to list the files changed against origin/${baseRef.replace(/[\r\n]/g, ' ')}`);
+            return;
+          }
+          const changelogs = new Set(['changelog.md', 'src/changelog.md']);
+          const files = output.split('\n').map(f => f.replace(/\r$/, '')).filter(f => f.length > 0);
+          if (files.length > 0 && files.every(f => changelogs.has(f.toLowerCase()))) {
+            core.setFailed('❌ This pull request only changes CHANGELOG.md; a changelog-only change is not accepted. ' +
+              'Include the change the changelog entry describes.');
+            return;
+          }
+          core.info('✅ Pull request is not a changelog-only change.');
