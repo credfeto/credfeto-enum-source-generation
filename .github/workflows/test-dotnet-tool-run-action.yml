@@ -1,0 +1,180 @@
+--- # Tests how the dotnet-tool-run action splits tool-arguments, using a stub dotnet that records its arguments
+# Maintain in repo: funfair-server-template
+name: "Repo: Test dotnet-tool-run action"
+on:
+  pull_request:
+    branches:
+      - main
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/dotnet-tool-run/**"
+      - ".github/workflows/test-dotnet-tool-run-action.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-dotnet-tool-run-action:
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+
+      # The stub stands in for dotnet so the test needs no SDK or installed tool: each call appends its
+      # arguments, one bracketed per line, followed by a separator line.
+      - name: "Install stub dotnet"
+        shell: bash
+        run: |
+          STUB_DIR="$RUNNER_TEMP/stub-dotnet"
+          mkdir -p "$STUB_DIR"
+          cat > "$STUB_DIR/dotnet" <<'STUB'
+          #!/usr/bin/env bash
+          printf '[%s]\n' "$@" >> "$RUNNER_TEMP/dotnet-calls.txt"
+          echo '---' >> "$RUNNER_TEMP/dotnet-calls.txt"
+          STUB
+          chmod +x "$STUB_DIR/dotnet"
+          : > "$RUNNER_TEMP/dotnet-calls.txt"
+          echo "$STUB_DIR" >> "$GITHUB_PATH"
+
+      - name: "Multi-line arguments are passed one per line"
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: |
+            -f
+            CHANGELOG.md
+            --lint
+
+      - name: "Single argument without spaces is passed through"
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: "--lint"
+
+      - name: "Single argument with spaces is passed through when opted out"
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: "db folder"
+          single-argument: "true"
+
+      - name: "One-line multi-token arguments are rejected"
+        id: one-line
+        continue-on-error: true
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: "-f CHANGELOG.md --lint"
+
+      - name: "One-line multi-token arguments without an option are rejected"
+        id: one-line-plain
+        continue-on-error: true
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "sleet"
+          tool-arguments: "push dist"
+
+      - name: "Assert arguments reached dotnet as expected"
+        shell: bash
+        env:
+          ONE_LINE_OUTCOME: "${{steps.one-line.outcome}}"
+          ONE_LINE_PLAIN_OUTCOME: "${{steps.one-line-plain.outcome}}"
+        run: |
+          status=0
+
+          if [ "${ONE_LINE_OUTCOME}" != "failure" ]; then
+            echo "::error::❌ One-line multi-token tool-arguments was not rejected (outcome: ${ONE_LINE_OUTCOME//[$'\r\n']/ })"
+            status=1
+          fi
+
+          if [ "${ONE_LINE_PLAIN_OUTCOME}" != "failure" ]; then
+            echo "::error::❌ One-line tool-arguments 'push dist' was not rejected (outcome: ${ONE_LINE_PLAIN_OUTCOME//[$'\r\n']/ })"
+            status=1
+          fi
+
+          EXPECTED="$RUNNER_TEMP/dotnet-calls-expected.txt"
+          printf '%s\n' \
+            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[-f]' '[CHANGELOG.md]' '[--lint]' '---' \
+            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[--lint]' '---' \
+            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[db folder]' '---' \
+            > "$EXPECTED"
+
+          if ! diff -u "$EXPECTED" "$RUNNER_TEMP/dotnet-calls.txt"; then
+            echo "::error::❌ dotnet was not called with the expected arguments"
+            status=1
+          fi
+
+          exit "${status}"
