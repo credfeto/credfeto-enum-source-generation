@@ -434,6 +434,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 ## Code Writer
 
 - Implement the GitHub issue: read all relevant instruction files, write production code and tests.
+- Never write an [unfalsifiable test](#unfalsifiable-tests): every test must fail for some change to the production code that the compiler would accept. Cover code by exercising its behaviour through the code under test, never with a test that only checks what the compiler, the type system or the test's own setup already guarantees.
 - If implementation requires knowledge outside the instruction files (unfamiliar API, complex library usage, etc.), invoke Coding Researcher first; do not guess or fabricate. If Coding Researcher returns **Not possible**, stop and escalate to Orchestrator with the explanation and any suggested alternative; do not partially implement.
 - After fixing a bug, run the [Pattern Sweep](code-quality.instructions.md#pattern-sweep-mandatory) and append its sweep record to the hand-off report.
 - Apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the files written or changed.
@@ -447,6 +448,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 - Run build and all tests after Code Writer or Code Fixer finishes.
 - In a .NET repository, run the build, tests, coverage and checks through the [build-dotnet MCP tools](dotnet.instructions.md#build-dotnet-mcp-tools-mandatory) and never with the raw `dotnet` commands, which the agent container denies, and wait for each job with `job_result`, never by polling `job_status`. When the server is not connected, stop and report it as that section's P3 says, rather than run a raw command. The same applies to every other role that builds, tests or measures coverage in a .NET repository (Code Writer, Code Fixer, Code Reviewer, CI Debugger, Committer, Rebase Agent, Dependency Updater, Repo Auditor).
 - Check coverage against `git -C <dir> diff origin/main...HEAD`.
+- Never count a line as covered when only [unfalsifiable tests](#unfalsifiable-tests) reach it: report those lines as uncovered, naming the tests, because a test that cannot fail does not verify the code it runs.
 - In the AI Coverage phase, measure the branch's whole-repo coverage for the Orchestrator as the [decision procedure's P3](coverage-ratchet.instructions.md#coverage-decision-measure) describes, and report the per-component rows and the Overall figure for each measured language. Do not compare them with `COVERAGE.md` or judge the gate; the Orchestrator does that. Leave the `COVERAGE.md` the tool wrote uncommitted for the Orchestrator's decision.
 - Every successful `coverage` run rewrites `COVERAGE.md`. Restore it with `git -C <dir> restore COVERAGE.md` after reading the figures outside the AI Coverage phase, and in that phase when the Orchestrator reports that the ratchet failed ([decision procedure's P4](coverage-ratchet.instructions.md#ai-coverage-phase-decision-procedure-mandatory)), because only the [coverage ratchet](coverage-ratchet.instructions.md#committed-coverage-file-mandatory) commits it, and only after a pass.
 - Apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the changed files.
@@ -461,7 +463,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 
 - Run `git -C <dir> diff origin/main...HEAD`.
 - Apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the changed files.
-- Launch all the sub-agents **in parallel**: Reuse, Quality, Efficiency, Correctness, Security, Compliance.
+- Launch all the sub-agents **in parallel**: Reuse, Quality, Efficiency, Correctness, Security, Test quality, Compliance.
 - Each sub-agent reports `{"clean": true}` or `{"clean": false, "findings": [{"file": "...", "line": ..., "issue": "...", "suggestion": "..."}]}`.
 - Fix real findings one construct at a time, per [One change at a time](task-workflow.instructions.md#one-change-at-a-time): each fix, with its [Pattern Sweep](code-quality.instructions.md#pattern-sweep-mandatory) handed over as for Code Writer, is re-run through Code Tester and committed by Committer before the next construct is started; skip false positives. The outgoing report carries every sweep record and every pre-existing bug, incoming and own, unchanged.
 - If fixing a finding requires knowledge outside the instruction files, invoke Coding Researcher first; do not guess or fabricate. If Coding Researcher returns **Not possible**, leave the finding unresolved and escalate to Orchestrator with the explanation.
@@ -554,6 +556,27 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 - Crypto: Weak algorithms, improper key storage.
 - Injection: Deserialisation, eval injection, XML parsing issues.
 
+### Code Reviewer: **Test quality**
+
+- Identify <a id="unfalsifiable-tests"></a>**unfalsifiable tests**: tests that pass whatever the production code does, because they only check what the compiler, the type system or the test's own setup already guarantees. Such a test adds coverage and review noise without catching a regression. For each test, ask: "What change to the production code would make this test fail?" If the honest answer is none, or only a change the compiler would already reject, flag the test, suggesting either removing it or rewriting it to exercise behaviour through the code under test. Scope: tests added or changed in the change being reviewed for Code Reviewer; every test in the full file set when dispatched by Repo Auditor. See [Unfalsifiable Tests](dotnet.examples.md#unfalsifiable-tests) for .NET examples.
+
+#### Test quality: Critical Instructions
+
+- MINIMISE FALSE POSITIVES: Only flag a test when no plausible change to the production code would make it fail. These are legitimate and are never flagged:
+  - Contract or serialisation tests that pin a wire format, such as a JSON property name or an enum's serialised value.
+  - Public API snapshot tests that pin a library's published surface.
+  - Tests of reflection-based code, such as DI registration, source generators and analyzers, where a mistake is a runtime failure rather than a compile error.
+- FOCUS ON IMPACT: Prioritise tests added in the change being reviewed, especially those added to meet a coverage target.
+- EXCLUSIONS: Do NOT flag a test that can fail but is weak (a missing edge case, a loose assertion); that is a gap in the tests, not an unfalsifiable one.
+
+#### Test quality: Categories
+
+- Compile-time facts: asserting that an interface, class or record has members with given names or types, by reflection or by `nameof`, in a statically typed language where a missing or renamed member is already a compile error.
+- Pass-through construction: asserting that a constructor stores its arguments in the properties of the same name, with no logic in between.
+- Mock echo: asserting that a mock returns the value the test itself configured, with no production code in the path.
+- Tautology: asserting a constant equals itself, or re-deriving the expected value with the same code under test.
+- Guaranteed non-null: asserting non-null on a value that a non-nullable type, or a constructor that cannot return null, already guarantees.
+
 ### Code Reviewer: **Compliance**
 
 - Check that files comply with all applicable rules in the `.ai-instructions` instruction files. Scope: newly changed files for Code Reviewer; full file set when dispatched by Repo Auditor.
@@ -562,7 +585,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 
 - MINIMISE FALSE POSITIVES: Only flag clear violations of explicit rules, not inferred or implied guidance.
 - FOCUS ON IMPACT: Prioritise violations that would cause the files to fail review or break established conventions.
-- EXCLUSIONS: Do NOT re-report issues already in scope for Reuse, Quality, Efficiency, Correctness, or Security sub-agents.
+- EXCLUSIONS: Do NOT re-report issues already in scope for Reuse, Quality, Efficiency, Correctness, Security, or Test quality sub-agents.
 
 #### Compliance: Categories
 
@@ -583,7 +606,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
   - All `*.sql` files as a single separate group, regardless of location.
   - All `.ai-instructions` and `ai/**` instruction files as a single separate group.
   - Remaining files (shell scripts, GitHub workflows, config) as a repo-level group.
-- Process groups sequentially. For each group, apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the group's files, then launch the Code Reviewer sub-agents (Reuse, Quality, Efficiency, Correctness, Security, Compliance) **in parallel**.
+- Process groups sequentially. For each group, apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the group's files, then launch the Code Reviewer sub-agents (Reuse, Quality, Efficiency, Correctness, Security, Test quality, Compliance) **in parallel**.
   - The "newly changed files" scope does not apply; sub-agents review the full file set for the group.
 - Do NOT fix findings. For each group that has findings, raise one GitHub issue:
   - Title: `audit: <group-name> - <brief summary>`, unless the repository's local title rule says otherwise, which takes precedence (see [Issue Titles](github-cli.instructions.md#issue-titles-mandatory)). When looking for an existing audit issue by title, match both `audit:` and `Audit:`, because existing audit issues may use the capitalised prefix.
@@ -598,6 +621,7 @@ Invoked by: Code Writer, Code Fixer, Code Reviewer, CI Debugger.
 - If a fix requires knowledge outside the instruction files, invoke Coding Researcher first; do not guess or fabricate. If Coding Researcher returns **Not possible**, stop and escalate to Orchestrator with the explanation; do not partially apply the fix.
 - Before starting, take the PR back: `cfwf pr take-back --repo <owner/repo> --pr <number> --body-file <file|->`, with a body saying why (the change about to be made). It turns auto-merge off first, then converts the PR to draft, moves the board to **Development** and posts the body as a comment. The order matters: converting to draft alone is not enough, because GitHub does not turn auto-merge off when a PR becomes a draft, so the PR would merge as soon as it is marked ready again, before the AI Review Loop has reviewed the fix. Never do these steps separately.
 - Fix one comment, finding or construct per task, per [One change at a time](task-workflow.instructions.md#one-change-at-a-time), with its [Pattern Sweep](code-quality.instructions.md#pattern-sweep-mandatory) handed over as for Code Writer. Apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the fixed files. Hand off to Code Tester after the fix and its sweep; the next comment is started only once Committer has committed this one. Several comments that report the same construct are one change.
+- Never write an [unfalsifiable test](#unfalsifiable-tests), including when a fix or a coverage gap calls for a new test: every test must fail for some change to the production code that the compiler would accept.
 - Never run `pre-commit-check` and never ask another role to run it, because it is not a trigger in [When to Run pre-commit-check](git.instructions.md#when-to-run-pre-commit-check-mandatory). Hand back to Orchestrator rather than spawn your own Code Tester with extra commands: only Orchestrator routes a Code Tester run.
 - Respond to **every** review comment without exception, per [Comment Replies](#comment-replies-mandatory). A reply that cites a SHA is posted once Committer has pushed, so the sweep record's file placement is final.
 - List each pre-existing bug found outside the current change's scope in the hand-off report for Orchestrator rather than fixing it, because the report is free text with no dedicated field and an unlisted bug is lost; see [Pre-Existing Bugs Found During Work](code-quality.instructions.md#pre-existing-bugs-found-during-work-mandatory).
