@@ -15,7 +15,15 @@ inputs:
       Each line is passed literally as one argument, with no shell quoting, expansion or trimming.
       An empty line becomes an empty-string argument; a single trailing newline is ignored.
       A value containing a newline is split into several arguments.
+      A single line holding several space-separated arguments, or an option with whitespace, fails the action
+      unless single-argument is 'true'.
     required: false
+  single-argument:
+    description: >-
+      Set to 'true' when tool-arguments is one argument that contains spaces, such as a path, so the action
+      passes it through as a single argument instead of failing as if it were several arguments on one line.
+    required: false
+    default: "false"
   untrusted-output:
     description: >-
       Whether the tool prints text controlled by the pull request, such as CHANGELOG.md lines;
@@ -32,6 +40,18 @@ runs:
       run: |
         TOOL_ARGS=()
         TOOL_ARGUMENTS_TEXT="${TOOL_ARGUMENTS%$'\n'}"
+        if [ "$SINGLE_ARGUMENT" != "true" ] && [[ "$TOOL_ARGUMENTS_TEXT" != *$'\n'* && "$TOOL_ARGUMENTS_TEXT" == *[[:space:]]* ]]; then
+          read -r -a TOOL_ARGUMENT_TOKENS <<< "$TOOL_ARGUMENTS_TEXT"
+          if [[ "$TOOL_ARGUMENTS_TEXT" == -* ]] || [ "${#TOOL_ARGUMENT_TOKENS[@]}" -gt 1 ]; then
+            # The value itself is not echoed: it may hold a secret or text that could issue workflow commands.
+            ERROR_MESSAGE="❌ The tool-arguments input is a single line with several space-separated arguments,"
+            ERROR_MESSAGE+=" which would reach the tool as one argument. Put each argument on its own line, for example:"
+            ERROR_MESSAGE+="%0A  tool-arguments: |%0A    --changelog%0A    CHANGELOG.md%0A    --lint"
+            ERROR_MESSAGE+="%0AIf it really is one argument containing spaces, also set single-argument: \"true\"."
+            echo "::error title=tool-arguments must be one argument per line::$ERROR_MESSAGE"
+            exit 1
+          fi
+        fi
         if [ -n "$TOOL_ARGUMENTS_TEXT" ]; then
           mapfile -t TOOL_ARGS <<< "$TOOL_ARGUMENTS_TEXT"
         fi
@@ -55,4 +75,5 @@ runs:
         TMP: "${{runner.temp}}"
         TOOL_NAME: "${{inputs.tool-name}}"
         TOOL_ARGUMENTS: "${{inputs.tool-arguments}}"
+        SINGLE_ARGUMENT: "${{inputs.single-argument}}"
         UNTRUSTED_OUTPUT: "${{inputs.untrusted-output}}"
