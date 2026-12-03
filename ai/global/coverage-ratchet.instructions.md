@@ -182,7 +182,9 @@ This is an optimisation, not the only safety net: even without this skip, a bran
 
 ## AI Coverage Phase Decision Procedure (MANDATORY)
 
-Run this only when the Workflow board is at **AI Coverage** (see [agent-roles.instructions.md](agent-roles.instructions.md#pr-workflow-ai-review-loop)):
+Run this only when the Workflow board is at **AI Coverage** (see [agent-roles.instructions.md](agent-roles.instructions.md#pr-workflow-ai-review-loop)).
+
+Coverage reached only through [unfalsifiable tests](agent-roles.instructions.md#unfalsifiable-tests) counts as uncovered: a test that passes whatever the production code does verifies nothing, so it cannot meet this gate. Every test added to close a gap, in the Development phase that P6 returns to, must fail for some change to the production code that the compiler would accept; the Code Reviewer's Test quality sub-agent flags any that do not.
 
 - **P1.** If the branch is [non-code-only](#non-code-only-branches-skip-dont-measure), skip without measuring anything and without reading or writing `COVERAGE.md`: post the one-line status comment `Non-code change: coverage ratchet skipped`, move the board to **Human Review**, and stop. Do not go to P5.
 - **P2.** <a id="coverage-decision-fetch-compare"></a>`git -C <repodir> fetch origin main` (always fresh; do not rely on a fetch from earlier in the session). Read `origin/main`'s `COVERAGE.md` without checking it out: `git -C <repodir> show origin/main:COVERAGE.md`. If it does not exist, this is the [bootstrap case](#committed-coverage-file-mandatory): there is no baseline to compare against, so treat the gate as passed and go to P5.
