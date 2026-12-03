@@ -27,6 +27,7 @@ runs:
         tool-name: "tsqllint"
         tool-arguments: |
           ${{inputs.db-folder}}
+        single-argument: "true"
         working-directory: "${{github.workspace}}"
 
     - name: "SQL: Lint SQL Files (SQLFluff)"
