@@ -306,6 +306,8 @@ jobs:
           sleet-config: "${{env.IS_FORK_PR != 'true' && secrets.SLEET_CONFIG || ''}}"
           sleet-feed: "${{vars.PRE_RELEASE_SLEET_FEED}}"
           project-to-publish: "${{vars.PROJECT_TO_PUBLISH}}"
+          slow-test-threshold-seconds: "${{vars.SLOW_TEST_THRESHOLD_SECONDS}}"
+          slow-test-top: "${{vars.SLOW_TEST_TOP}}"
           docker-app-owner: "${{vars.DOCKER_APP_OWNER}}"
           docker-app-name: "${{vars.DOCKER_APP_NAME}}"
           build-tag: "latest"
