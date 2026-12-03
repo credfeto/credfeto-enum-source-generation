@@ -72,6 +72,20 @@ inputs:
     description: "Package (root) to deploy"
     required: false
 
+  # TESTS
+  slow-test-threshold-seconds:
+    description: >-
+      Whole number of seconds after which a test is reported as slow (console long-running notice
+      and job summary warning); empty or not a positive whole number uses 2
+    required: false
+    default: "2"
+  slow-test-top:
+    description: >-
+      Number of slowest tests to list in the job summary; empty or not a positive whole number
+      uses 10
+    required: false
+    default: "10"
+
 runs:
   using: "composite"
   steps:
@@ -136,9 +150,15 @@ runs:
       working-directory: "${{github.workspace}}/src"
       shell: bash
       run: |
+        threshold="${SLOW_TEST_THRESHOLD_SECONDS:-2}"
+        if ! [[ "$threshold" =~ ^[1-9][0-9]{0,5}$ ]]; then
+          echo "⚠️ slow-test-threshold-seconds is not a positive whole number; using 2"
+          threshold=2
+        fi
+        rm -rf "$TEST_RESULTS_DIR"
         dotnet test \
                   --configuration Release \
-                  --long-running 10 \
+                  --long-running "$threshold" \
                   --filter-not-namespace "*.Benchmark.Tests" \
                   --filter-not-namespace "*.Benchmark.Tests.*" \
                   --filter-not-namespace "*.Integration.Tests" \
@@ -146,6 +166,8 @@ runs:
                   --parallel-algorithm aggressive \
                   --ignore-exit-code 8 \
                   --report-github \
+                  --report-xunit-trx \
+                  --results-directory "$TEST_RESULTS_DIR" \
                   "-p:ContinuousIntegrationBuild=true" \
                   "-p:EnableSarif=True" \
                   "-p:IsProduction=$PRODUCTION_BUILD" \
@@ -157,6 +179,142 @@ runs:
         ReleaseNotes: "${{inputs.release-notes}}"
         PRODUCTION_BUILD: "${{inputs.production-build}}"
         BUILD_VERSION: "${{inputs.build-version}}"
+        SLOW_TEST_THRESHOLD_SECONDS: "${{inputs.slow-test-threshold-seconds}}"
+        TEST_RESULTS_DIR: "${{runner.temp}}/test-results"
+
+    - name: "Dotnet: Slowest tests report"
+      if: always()
+      # Reporting only: a slow test, or a report that cannot be built, must never fail the build.
+      continue-on-error: true
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        SLOW_TEST_THRESHOLD_SECONDS: "${{inputs.slow-test-threshold-seconds}}"
+        SLOW_TEST_TOP: "${{inputs.slow-test-top}}"
+        TEST_RESULTS_DIR: "${{runner.temp}}/test-results"
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          const positiveWholeNumber = (name, value, fallback) => {
+            if (/^[1-9][0-9]{0,5}$/.test(value ?? '')) {
+              return Number(value);
+            }
+            if ((value ?? '') !== '') {
+              core.info(`⚠️ ${name} is not a positive whole number; using ${fallback}`);
+            }
+            return fallback;
+          };
+
+          const xmlEntities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+          const decodeXml = text => text.replace(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos);/gi, (entity, name) => {
+            if (name[0] !== '#') {
+              return xmlEntities[name.toLowerCase()];
+            }
+            const codePoint = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
+            return codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : entity;
+          });
+          const attributesOf = tag => Object.fromEntries(
+            [...tag.matchAll(/([\w:.-]+)="([^"]*)"/g)].map(([, name, value]) => [name, decodeXml(value)]));
+
+          // TRX durations are .NET TimeSpan values: [d.]hh:mm:ss[.fffffff]
+          const toSeconds = duration => {
+            const match = /^(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)$/.exec(duration ?? '');
+            return match
+              ? Number(match[1] ?? 0) * 86400 + Number(match[2]) * 3600 + Number(match[3]) * 60 + Number(match[4])
+              : null;
+          };
+
+          const singleLine = text => text.replace(/[\r\n\t]+/g, ' ');
+          const escapeMarkdown = text => singleLine(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/\|/g, '\\|')
+            .replace(/`/g, '\\`');
+
+          const projectFromStorage = (storage, fallback) => storage ? path.basename(storage).replace(/\.(dll|exe)$/i, '') : fallback;
+
+          const readResults = file => {
+            const content = fs.readFileSync(file, 'utf8');
+            const fallbackProject = path.basename(file, '.trx');
+            const projects = new Map();
+            for (const [, attributes] of content.matchAll(/<UnitTest\b([^>]*)>/g)) {
+              const unitTest = attributesOf(attributes);
+              projects.set(unitTest.id, projectFromStorage(unitTest.storage, fallbackProject));
+            }
+
+            const results = [];
+            for (const [, attributes] of content.matchAll(/<UnitTestResult\b([^>]*?)\/?>/g)) {
+              const result = attributesOf(attributes);
+              const seconds = toSeconds(result.duration);
+              if (seconds === null || result.outcome === 'NotExecuted') {
+                continue;
+              }
+              results.push({
+                name: result.testName ?? '-',
+                project: projects.get(result.testId) ?? fallbackProject,
+                seconds,
+              });
+            }
+            return results;
+          };
+
+          try {
+            const threshold = positiveWholeNumber('slow-test-threshold-seconds', process.env.SLOW_TEST_THRESHOLD_SECONDS, 2);
+            const top = positiveWholeNumber('slow-test-top', process.env.SLOW_TEST_TOP, 10);
+            const resultsDir = process.env.TEST_RESULTS_DIR;
+
+            const trxFiles = fs.existsSync(resultsDir)
+              ? fs.readdirSync(resultsDir, { recursive: true })
+                .filter(name => name.toLowerCase().endsWith('.trx'))
+                .map(name => path.join(resultsDir, name))
+                .sort()
+              : [];
+            if (trxFiles.length === 0) {
+              core.info('ℹ️ No TRX test results found; skipping the slowest tests report');
+              return;
+            }
+
+            const results = [];
+            for (const file of trxFiles) {
+              try {
+                results.push(...readResults(file));
+              } catch (e) {
+                core.info(`⚠️ Could not read test results from ${path.basename(file)}: ${e.message}`);
+              }
+            }
+
+            results.sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+            const slow = results.filter(result => result.seconds > threshold);
+            const row = result => `| ${escapeMarkdown(result.name)} | ${escapeMarkdown(result.project)} | ${result.seconds.toFixed(3)} |`;
+
+            // Sort order: rendering order of the job summary, top to bottom
+            const lines = [
+              '## Slowest tests',
+              '',
+              ...(results.length === 0
+                ? ['ℹ️ No test durations recorded.']
+                : ['| Test | Project | Seconds |', '| --- | --- | ---: |', ...results.slice(0, top).map(row)]),
+              '',
+              `### Tests over ${threshold} s`,
+              '',
+              ...(slow.length === 0
+                ? [`✅ No test took longer than ${threshold} s.`]
+                : ['| Test | Project | Seconds |', '| --- | --- | ---: |', ...slow.map(row)]),
+              '',
+            ];
+            await core.summary.addRaw(lines.join('\n')).write();
+
+            for (const result of slow) {
+              core.warning(
+                singleLine(`Slow test: ${result.name} (${result.project}) took ${result.seconds.toFixed(3)} s, over the ${threshold} s threshold`),
+                { title: 'Slow test' });
+            }
+            core.info(`✅ Slowest tests report: ${results.length} test(s), ${slow.length} over ${threshold} s`);
+          } catch (e) {
+            core.warning(singleLine(`Slowest tests report could not be built: ${e.message}`));
+          }
 
     ############################################################################################################
     # DATABASE BUILD
