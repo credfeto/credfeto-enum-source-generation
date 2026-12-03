@@ -177,6 +177,18 @@ inputs:
     description: "Password for SQL_USER"
     required: false
 
+  # TESTS
+  slow-test-threshold-seconds:
+    description: >-
+      Whole number of seconds after which a test is reported as slow; empty uses the dotnet
+      action's default
+    required: false
+    default: ""
+  slow-test-top:
+    description: "Number of slowest tests to list in the job summary; empty uses the dotnet action's default"
+    required: false
+    default: ""
+
 runs:
   using: "composite"
   steps:
@@ -577,6 +589,8 @@ runs:
         github-token: "${{inputs.github-token}}"
         project-to-publish: "${{steps.docker_image.outputs.project-to-publish}}"
         dotnet-docker-platform: "${{steps.docker_image.outputs.docker-platform}}"
+        slow-test-threshold-seconds: "${{inputs.slow-test-threshold-seconds}}"
+        slow-test-top: "${{inputs.slow-test-top}}"
 
     ############################################################################################################
     # Merge and summarise Roslyn analyzer SARIF files
