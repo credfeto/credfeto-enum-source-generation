@@ -24,12 +24,12 @@ runs:
       run: |
         echo "Looking for solution"
         SOLUTION="$(find . -type f -iname "*.sln" | head -1)" || {
-          echo "::error::Failed to search for .sln files under src"
+          echo "::error::❌ Failed to search for .sln files under src"
           exit 1
         }
         if [ -z "$SOLUTION" ]; then
           SOLUTION="$(find . -type f -iname "*.slnx" | head -1)" || {
-            echo "::error::Failed to search for .slnx files under src"
+            echo "::error::❌ Failed to search for .slnx files under src"
             exit 1
           }
         fi
