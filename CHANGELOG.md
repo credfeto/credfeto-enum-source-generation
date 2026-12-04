@@ -14,6 +14,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 ### Fixed
 ### Changed
 - Dependencies - Updated SonarAnalyzer.CSharp to 10.38.0.16364
+- Dependencies - Updated Credfeto.Version.Information.Generator to 1.0.154.1946
 ### Deprecated
 ### Removed
 ### Deployment Changes
