@@ -603,6 +603,63 @@ jobs:
         uses: ./.github/actions/check-no-expressions-in-scripts
 
   # @@required: merge
+  no-privileged-pull-request-trigger:
+    # Check that no workflow uses the privileged pull request trigger, which GitHub's default Actions event
+    # policy blocks on public repositories; the pattern's [_] keeps this file from matching itself.
+    if: github.event.pull_request.draft == false
+    runs-on: *check-runner
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+
+      - name: "Check for privileged pull request trigger"
+        shell: bash
+        run: |
+          # Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
+          print_untrusted() {
+            local token
+            token=$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
+            echo "::stop-commands::$token"
+            printf '%s\n' "$1"
+            echo "::$token::"
+          }
+
+          matches=$(grep -rnE 'pull_request[_]target' .github/workflows 2>&1) && grep_exit=0 || grep_exit=$?
+
+          case "${grep_exit}" in
+            0)
+              print_untrusted "$matches"
+              echo "::error::❌ Workflows must not use the privileged pull request trigger; use pull_request and, for forks, workflow_run"
+              exit 1
+              ;;
+            1)
+              echo "✅ No workflow uses the privileged pull request trigger"
+              ;;
+            *)
+              print_untrusted "$matches"
+              echo "::error::❌ Searching .github/workflows failed (exit ${grep_exit})"
+              exit "${grep_exit}"
+              ;;
+          esac
+
+  # @@required: merge
   dependency-review:
     # Check that there are no dependencies with security problems in the PR
     if: github.event.pull_request.draft == false
