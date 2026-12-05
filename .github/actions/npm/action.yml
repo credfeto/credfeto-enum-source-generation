@@ -92,7 +92,7 @@ runs:
       run: |
         [ -f "$GITHUB_WORKSPACE/package-lock.json" ] && echo "WORK_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT" && exit 0
         [ -f "$GITHUB_WORKSPACE/src/package-lock.json" ] && echo "WORK_DIR=$GITHUB_WORKSPACE/src" >> "$GITHUB_OUTPUT" && exit 0
-        echo "::error::No package-lock.json found in ${GITHUB_WORKSPACE//[$'\r\n']/ } or ${GITHUB_WORKSPACE//[$'\r\n']/ }/src"
+        echo "::error::❌ No package-lock.json found in ${GITHUB_WORKSPACE//[$'\r\n']/ } or ${GITHUB_WORKSPACE//[$'\r\n']/ }/src"
         exit 1
 
     - name: "NPM: Show Config"
@@ -109,7 +109,7 @@ runs:
       shell: bash
       run: |
         case "$NPM_REGISTRY" in
-          *$'\n'*|*$'\r'*) echo "::error::npm-registry must not contain newlines"; exit 1;;
+          *$'\n'*|*$'\r'*) echo "::error::❌ npm-registry must not contain newlines"; exit 1;;
         esac
         {
           [ -n "$NPM_REGISTRY" ] && echo "NPM_CONFIG_REGISTRY=$NPM_REGISTRY"
@@ -143,7 +143,7 @@ runs:
         # The registry is written into JSON string values, so reject anything that could break out of one.
         registry_pattern='^https?://[^[:space:]"\]+$'
         if [[ ! "$NPM_REGISTRY" =~ $registry_pattern ]]; then
-          echo "::error::npm-registry must be an http(s) URL without whitespace, double quotes or backslashes"
+          echo "::error::❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes"
           exit 1
         fi
         # Each replaced prefix ends in exactly one '/', so the registry must too, or the
