@@ -39,7 +39,7 @@ runs:
     - name: "Dotnet: No solution found"
       if: steps.find_solution.outputs.SOLUTION == ''
       shell: bash
-      run: echo "::warning::No .sln or .slnx file found under src - skipping build check"
+      run: echo "::warning::⚠️ No .sln or .slnx file found under src - skipping build check"
 
     - name: "Dotnet: Run build check"
       if: steps.find_solution.outputs.SOLUTION != ''
