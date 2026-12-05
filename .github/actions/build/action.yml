@@ -199,7 +199,7 @@ runs:
         case "${PRODUCTION_BUILD,,}" in
           'true'|'false') ;;
           *)
-            echo "::error::production-build must be 'true' or 'false'"
+            echo "::error::❌ production-build must be 'true' or 'false'"
             exit 1
             ;;
         esac
@@ -214,12 +214,12 @@ runs:
           'false')
             # Allocating a build number needs a write token, which an unpublished run must not use.
             if [ -z "$BUILD_VERSION_INPUT" ]; then
-              echo "::error::build-version must be supplied when publish is 'false'"
+              echo "::error::❌ build-version must be supplied when publish is 'false'"
               exit 1
             fi
             ;;
           *)
-            echo "::error::publish must be 'true' or 'false'"
+            echo "::error::❌ publish must be 'true' or 'false'"
             exit 1
             ;;
         esac
@@ -467,7 +467,7 @@ runs:
       shell: bash
       run: |
         case "$BUILD_VERSION_INPUT" in
-          *$'\n'*|*$'\r'*) echo "::error::build-version must not contain newlines"; exit 1;;
+          *$'\n'*|*$'\r'*) echo "::error::❌ build-version must not contain newlines"; exit 1;;
         esac
         echo "BUILD_VERSION=$BUILD_VERSION_INPUT" >> "$GITHUB_ENV"
         echo "::notice::Using allocated build version: ${BUILD_VERSION_INPUT//[$'\r\n']/ }"
