@@ -1,0 +1,162 @@
+--- # PR: update pull request metadata for pull requests from forks
+# Maintain in repo: funfair-server-template
+name: "PR: Update (fork) apply"
+on:
+  # https://securitylab.github.com/research/github-actions-preventing-pwn-requests
+  # workflow_run gives this workflow a writable github.token for a fork PR, which pull_request never does.
+  # It always runs from the default branch, so a fork cannot change it. That token is only safe because
+  # nothing from the PR head is checked out, built or run here: the checkout takes the default branch,
+  # labeler reads its configuration from that checkout and the changed files from the API, and the only
+  # input from the fork is the artifact, whose PR number and action are validated before use.
+  # It reads no secret: github.token is the only credential, so a fork PR is never passed a secret.
+  workflow_run:
+    # Sort order: alphabetical, ascending, case-insensitive
+    workflows:
+      - "PR: Update (fork)"
+    # Sort order: alphabetical, ascending, case-insensitive
+    types:
+      - completed
+
+concurrency:
+  group: "${{github.workflow}}-${{github.event.workflow_run.head_repository.full_name}}-${{github.event.workflow_run.head_branch}}"
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  update-pull-request:
+    # Every in-repository PR also completes the recording workflow, with its only job skipped, so only
+    # successful pull_request runs from another repository are handled here.
+    if: |-
+      github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name != github.repository
+    # Never a runner variable: this job holds a writable token for an untrusted fork PR, so it must
+    # not run on a self-hosted runner whatever the repository configures.
+    runs-on: "ubuntu-latest"
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: "Download pull request details"
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: "pr-info"
+          path: "${{runner.temp}}/pr-info"
+          github-token: "${{github.token}}"
+          run-id: "${{github.event.workflow_run.id}}"
+
+      - name: "Validate pull request details"
+        id: pr
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_INFO_DIR: "${{runner.temp}}/pr-info"
+        with:
+          github-token: "${{github.token}}"
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            // The artifact comes from a run the fork controls, so each value must be a small regular file.
+            const readValue = name => {
+              const file = path.join(process.env.PR_INFO_DIR, name);
+              const stat = fs.lstatSync(file);
+              if (!stat.isFile() || stat.size > 64) {
+                throw new Error(`${name} is not a small regular file`);
+              }
+              return fs.readFileSync(file, 'utf8').trim();
+            };
+
+            let prNumberText;
+            let action;
+            try {
+              prNumberText = readValue('number');
+              action = readValue('action');
+            } catch (err) {
+              core.setFailed(`❌ Pull request details artifact is invalid: ${err.message}`);
+              return;
+            }
+
+            if (!/^[1-9][0-9]{0,9}$/.test(prNumberText)) {
+              core.setFailed('❌ Pull request number in the artifact is not a positive integer');
+              return;
+            }
+
+            // Sort order: alphabetical, ascending, case-insensitive
+            const handledActions = new Set(['opened', 'reopened', 'synchronize']);
+            if (!handledActions.has(action)) {
+              core.setFailed('❌ Event action in the artifact is not one this workflow handles');
+              return;
+            }
+
+            const prNumber = Number(prNumberText);
+            const run = context.payload.workflow_run;
+            const runPullRequests = run.pull_requests ?? [];
+            if (runPullRequests.length > 0 && !runPullRequests.some(pr => pr.number === prNumber)) {
+              core.setFailed(`❌ PR #${prNumber} is not one of the pull requests of workflow run ${run.id}`);
+              return;
+            }
+
+            const { data: pullRequest } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+
+            const thisRepository = `${context.repo.owner}/${context.repo.repo}`;
+            const headRepository = pullRequest.head.repo?.full_name;
+            if (!headRepository || headRepository === thisRepository || headRepository !== run.head_repository?.full_name) {
+              core.setFailed(`❌ PR #${prNumber} does not come from the fork that ran workflow run ${run.id}`);
+              return;
+            }
+
+            // The PR head may have moved on since the run, so the run's commit only has to be one of the PR's commits.
+            if (pullRequest.head.sha !== run.head_sha) {
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                per_page: 100,
+              });
+              if (!commits.some(commit => commit.sha === run.head_sha)) {
+                core.setFailed(`❌ Commit ${run.head_sha} of workflow run ${run.id} is not part of PR #${prNumber}`);
+                return;
+              }
+            }
+
+            if (pullRequest.state !== 'open') {
+              core.notice(`PR #${prNumber} is ${pullRequest.state}; nothing to update`);
+              core.setOutput('number', '');
+              core.setOutput('assign', 'false');
+              return;
+            }
+
+            const assign = (action === 'opened' || action === 'reopened') && pullRequest.assignees.length === 0;
+            core.info(`✅ PR #${prNumber} (${action}) validated; assign to creator: ${assign}`);
+            core.setOutput('number', String(prNumber));
+            core.setOutput('assign', assign ? 'true' : 'false');
+
+      - name: "Checkout Source"
+        if: steps.pr.outputs.number != ''
+        # No ref: under workflow_run this is the default branch, never the PR head.
+        # poutine's untrusted_checkout_exec rule flags any expression in ref, even the base SHA.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Add Labels"
+        if: steps.pr.outputs.number != ''
+        uses: ./.github/actions/sync-labels
+        with:
+          github-token: "${{github.token}}"
+          pr-number: "${{steps.pr.outputs.number}}"
+
+      - name: "Assign PR to the creator"
+        if: steps.pr.outputs.number != '' && steps.pr.outputs.assign == 'true'
+        uses: ./.github/actions/assign-pr-to-creator
+        with:
+          github-token: "${{github.token}}"
+          pr-number: "${{steps.pr.outputs.number}}"
