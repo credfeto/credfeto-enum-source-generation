@@ -150,7 +150,7 @@ jobs:
               echo "CHANGES=${diff_exit}" >> "$GITHUB_ENV"
               ;;
             *)
-              echo "::error::git diff against origin/${BASE_REF//[$'\r\n']/ } failed (exit ${diff_exit}): ${diff_output//[$'\r\n']/ }"
+              echo "::error::❌ git diff against origin/${BASE_REF//[$'\r\n']/ } failed (exit ${diff_exit}): ${diff_output//[$'\r\n']/ }"
               exit "${diff_exit}"
               ;;
           esac
