@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: |
           if [ -z "${SOURCE_PUSH_TOKEN}" ]; then
-            echo "::error::SOURCE_PUSH_TOKEN is required but not set"
+            echo "::error::❌ SOURCE_PUSH_TOKEN is required but not set"
             exit 1
           fi
         env:
@@ -127,23 +127,23 @@ jobs:
               | last
               | ."latest-sdk"
             ') || {
-            echo "::error::Failed to download releases-index.json or read the latest active .NET SDK version from it"
+            echo "::error::❌ Failed to download releases-index.json or read the latest active .NET SDK version from it"
             exit 1
           }
           if [[ -z "$LATEST" || "$LATEST" == "null" ]]; then
-            echo "::error::Failed to determine latest active .NET SDK version from releases-index.json"
+            echo "::error::❌ Failed to determine latest active .NET SDK version from releases-index.json"
             exit 1
           fi
           CURRENT_VER=$(jq -re '.sdk.version' src/global.json) || {
-            echo "::error::Failed to read sdk.version from src/global.json (file missing, invalid JSON, or sdk.version missing or null)"
+            echo "::error::❌ Failed to read sdk.version from src/global.json (file missing, invalid JSON, or sdk.version missing or null)"
             exit 1
           }
           case "$CURRENT_VER" in
-            *$'\n'*|*$'\r'*) echo "::error::src/global.json sdk.version must not contain newlines"; exit 1;;
+            *$'\n'*|*$'\r'*) echo "::error::❌ src/global.json sdk.version must not contain newlines"; exit 1;;
           esac
           echo "Latest available SDK: ${LATEST//[$'\r\n']/ } (current: $CURRENT_VER)"
           if [[ ! "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::Latest SDK version from releases-index.json must be MAJOR.MINOR.PATCH[-PRERELEASE]"
+            echo "::error::❌ Latest SDK version from releases-index.json must be MAJOR.MINOR.PATCH[-PRERELEASE]"
             exit 1
           fi
           {
