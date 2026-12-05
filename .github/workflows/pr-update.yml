@@ -18,8 +18,8 @@ permissions:
   contents: read
 
 # Pull requests from forks are never passed a secret and get a read-only token here, so no job can update
-# them and none should run on self-hosted runners: every job skips them, and pr-update-fork.yml updates them
-# instead with github.token alone.
+# them and none should run on self-hosted runners: every job skips them, and pr-update-fork.yml records them
+# for pr-update-fork-apply.yml, which updates them instead with github.token alone.
 # The env context is not available to a job-level if, so each job repeats the fork test there.
 # The skip is best effort, not an enforced boundary: a pull_request run uses the workflow files
 # from the pull request's merge ref, so a fork can edit it. The enforced controls are the
