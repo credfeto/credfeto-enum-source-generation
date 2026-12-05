@@ -17,7 +17,7 @@ runs:
       if: inputs.mode != 'pr' && inputs.mode != 'sql'
       shell: bash
       run: |
-        echo "::error::Unsupported mode (expected 'pr' or 'sql')"
+        echo "::error::❌ Unsupported mode (expected 'pr' or 'sql')"
         exit 1
 
     # File discovery is fixed per mode rather than a caller input, as each mode has a known
