@@ -58,6 +58,14 @@ runs:
             *$'\n'*|*$'\r'*) echo "::error::❌ $1 must not contain newlines"; exit 1;;
           esac
         }
+        # Trim before the newline check so a value saved with a trailing newline is accepted, while an embedded one is still rejected.
+        # Sort order: alphabetical, ascending, case-insensitive
+        for cache_variable in PRERELEASE_BAGET_CACHE RELEASE_BAGET_CACHE; do
+          cache_url="${!cache_variable}"
+          cache_url="${cache_url#"${cache_url%%[![:space:]]*}"}"
+          cache_url="${cache_url%"${cache_url##*[![:space:]]}"}"
+          printf -v "$cache_variable" '%s' "$cache_url"
+        done
         reject_newlines "nuget-baget-cache" "$NUGET_BAGET_CACHE"
         reject_newlines "prerelease-baget-cache" "$PRERELEASE_BAGET_CACHE"
         reject_newlines "release-baget-cache" "$RELEASE_BAGET_CACHE"
