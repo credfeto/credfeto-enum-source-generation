@@ -119,7 +119,7 @@ runs:
               -p:NoWarn=MSB4241 \
               -p:SuppressNETCoreSdkPreviewMessage=true
         do
-          ((--r)) || { echo "::error::Dotnet restore failed after ${attempts} attempts"; exit 1; }
+          ((--r)) || { echo "::error::❌ Dotnet restore failed after ${attempts} attempts"; exit 1; }
           echo "⚠️ Restore failed, retrying in ${delay}s ($r attempt(s) left)"
           sleep "${delay}"
         done
