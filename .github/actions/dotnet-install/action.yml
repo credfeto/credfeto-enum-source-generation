@@ -148,12 +148,12 @@ runs:
         SDK_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'
         while IFS= read -r VERSION; do
           if [[ ! "$VERSION" =~ $SDK_VERSION_PATTERN ]]; then
-            echo "::error::Resolved dotnet SDK versions must be MAJOR.MINOR.PATCH[-PRERELEASE]"
+            echo "::error::❌ Resolved dotnet SDK versions must be MAJOR.MINOR.PATCH[-PRERELEASE]"
             exit 1
           fi
         done <<< "$SDK_VERSIONS"
         if [ "$SDK_VERSIONS_KEY" != "${SDK_VERSIONS//$'\n'/-}" ]; then
-          echo "::error::Resolved dotnet SDK versions key does not match the resolved SDK versions"
+          echo "::error::❌ Resolved dotnet SDK versions key does not match the resolved SDK versions"
           exit 1
         fi
         DOTNET_DIR="$GITHUB_WORKSPACE/.dotnet/$SDK_VERSIONS_KEY"
@@ -222,11 +222,11 @@ runs:
         if [ "$INSTALL_NEEDED" = "true" ]; then
           DOTNET_KEY="${DOTNET_ROOT#"$GITHUB_WORKSPACE/.dotnet/"}"
           if [ -z "$GITHUB_WORKSPACE" ] || [ "$DOTNET_KEY" = "$DOTNET_ROOT" ] || [[ ! "$DOTNET_KEY" =~ ^[0-9][0-9A-Za-z.-]*$ ]]; then
-            echo "::error::DOTNET_ROOT must be a single version-named directory directly under \$GITHUB_WORKSPACE/.dotnet"
+            echo "::error::❌ DOTNET_ROOT must be a single version-named directory directly under \$GITHUB_WORKSPACE/.dotnet"
             exit 1
           fi
           if [[ -L "$GITHUB_WORKSPACE/.dotnet" || -L "$DOTNET_ROOT" ]]; then
-            echo "::error::\$GITHUB_WORKSPACE/.dotnet and DOTNET_ROOT must not be symlinks"
+            echo "::error::❌ \$GITHUB_WORKSPACE/.dotnet and DOTNET_ROOT must not be symlinks"
             exit 1
           fi
           echo "⚠️ Existing dotnet install at $DOTNET_ROOT missing or unverified - wiping for a clean install"
