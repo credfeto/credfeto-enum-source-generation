@@ -41,7 +41,7 @@ runs:
             NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE; do
           feed_url="${!feed_variable}"
           if [ -n "$feed_url" ] && [[ ! "$feed_url" =~ $feed_url_pattern ]]; then
-            echo "::error::$feed_variable must be an http(s) URL without whitespace, quotes, '<', '>' or '&'"
+            echo "::error::❌ $feed_variable must be an http(s) URL without whitespace, quotes, '<', '>' or '&'"
             exit 1
           fi
         done
