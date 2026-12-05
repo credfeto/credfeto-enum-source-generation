@@ -3,14 +3,15 @@
 name: "Dependabot: Approve updates"
 on:
   # https://securitylab.github.com/research/github-actions-preventing-pwn-requests
-  # pull_request_target is required here so the job can read the SOURCE_PUSH_TOKEN secret, which has
-  # write access and is used to approve and auto-merge Dependabot PRs; pull_request runs triggered by
-  # Dependabot cannot read Actions secrets. GITHUB_TOKEN itself stays at contents: read.
+  # A pull_request run that Dependabot triggers reads Dependabot secrets, not Actions secrets, so
+  # SOURCE_PUSH_TOKEN, which has write access and is used to approve and auto-merge Dependabot PRs,
+  # must exist as a Dependabot secret. Same-repository PRs that a person or another bot opens get the
+  # Actions secrets as usual. GITHUB_TOKEN itself stays at contents: read.
   # NOTE: this job deliberately has no actions/checkout step, so no repository code is present in
   # the workspace. That keeps pull request code out of a job that holds the SOURCE_PUSH_TOKEN
   # secret, but it also means local uses: ./.github/actions/... references have nothing to load,
   # so any logic that would otherwise live in a local composite action is inlined here instead.
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - edited
@@ -44,7 +45,7 @@ jobs:
         shell: bash
         run: |
           if [ -z "$SOURCE_PUSH_TOKEN" ]; then
-            echo "::error::❌ SOURCE_PUSH_TOKEN is required but not set"
+            echo "::error::❌ SOURCE_PUSH_TOKEN is required but not set: it must exist as a Dependabot secret (gh secret set SOURCE_PUSH_TOKEN --app dependabot)"
             exit 1
           fi
         env:
