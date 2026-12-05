@@ -155,7 +155,7 @@ runs:
       shell: bash
       run: |
         case "$PR_NUMBER" in
-          *$'\n'*|*$'\r'*) echo "::error::pr-number must not contain newlines"; exit 1;;
+          *$'\n'*|*$'\r'*) echo "::error::❌ pr-number must not contain newlines"; exit 1;;
         esac
         if [ -z "$PR_NUMBER" ]; then
           echo "ℹ️ ${TITLE//[$'\r\n']/ }: no pull request found for this run; the summary is in the job summary only"
