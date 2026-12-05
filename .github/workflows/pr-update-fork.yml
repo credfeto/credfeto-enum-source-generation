@@ -1,18 +1,18 @@
---- # PR: update pull request metadata for pull requests from forks
+--- # PR: record pull requests from forks for pr-update-fork-apply.yml
 # Maintain in repo: funfair-server-template
 name: "PR: Update (fork)"
 on:
-  # https://securitylab.github.com/research/github-actions-preventing-pwn-requests
-  # pull_request_target gives a fork PR a writable github.token, which pull_request never does.
-  # That token is only safe because nothing from the PR head is checked out, built or run here:
-  # the checkout takes the default branch, labeler reads its configuration from that checkout and
-  # the changed files from the API, and no PR-controlled field is interpolated into a script.
-  # It reads no secret: github.token is the only credential, so a fork PR is never passed a secret.
-  pull_request_target:
+  # A fork PR's pull_request run gets a read-only github.token and no secret, so this workflow does nothing
+  # privileged: it only records the PR number and event action as an artifact. pr-update-fork-apply.yml runs
+  # on workflow_run when this completes, in the base repository's context with a writable token, and treats
+  # the artifact as untrusted input, because a fork can edit its own copy of this file.
+  pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     types:
       - opened
       - reopened
       - synchronize
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
       - main
 
@@ -23,34 +23,28 @@ concurrency:
 permissions: {}
 
 jobs:
-  update-pull-request:
+  record-pull-request:
     if: github.event.pull_request.head.repo.full_name != github.repository
-    # Never a runner variable: this job holds a writable token for an untrusted fork PR, so it must
-    # not run on a self-hosted runner whatever the repository configures.
+    # Never a runner variable: this job runs for an untrusted fork PR, so it must not run on a
+    # self-hosted runner whatever the repository configures.
     runs-on: "ubuntu-latest"
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
     steps:
-      - name: "Checkout Source"
-        # No ref: under pull_request_target this is the default branch, never the PR head.
-        # poutine's untrusted_checkout_exec rule flags any expression in ref, even the base SHA.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
-          persist-credentials: false
+      - name: "Record pull request"
+        shell: bash
+        run: |
+          mkdir -p "$PR_INFO_DIR"
+          printf '%s\n' "$PR_NUMBER" > "$PR_INFO_DIR/number"
+          printf '%s\n' "$PR_ACTION" > "$PR_INFO_DIR/action"
+          echo "✅ Recorded PR #${PR_NUMBER} (${PR_ACTION})"
+        env:
+          PR_INFO_DIR: "${{runner.temp}}/pr-info"
+          PR_NUMBER: "${{github.event.pull_request.number}}"
+          PR_ACTION: "${{github.event.action}}"
 
-      - name: "Add Labels"
-        uses: ./.github/actions/sync-labels
+      - name: "Upload pull request details"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          github-token: "${{github.token}}"
-          pr-number: "${{github.event.pull_request.number}}"
-
-      - name: "Assign PR to the creator"
-        if: |-
-          !github.event.pull_request.assignee.login
-          && ( github.event.action == 'opened' || github.event.action == 'reopened')
-        uses: ./.github/actions/assign-pr-to-creator
-        with:
-          github-token: "${{github.token}}"
+          name: "pr-info"
+          path: "${{runner.temp}}/pr-info/"
+          if-no-files-found: error
+          retention-days: 1
