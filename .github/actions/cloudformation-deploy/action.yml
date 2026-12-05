@@ -40,7 +40,7 @@ runs:
       shell: bash
       run: |
         if ! [[ "$AWS_LOAD_BALANCER_PRIORITY" =~ ^[0-9]+$ ]]; then
-          echo "::error::AWS_LOAD_BALANCER_PRIORITY must be a non-negative integer"
+          echo "::error::❌ AWS_LOAD_BALANCER_PRIORITY must be a non-negative integer"
           exit 1
         fi
         if [ "$AWS_LOAD_BALANCER_PRIORITY" -gt 0 ]; then
