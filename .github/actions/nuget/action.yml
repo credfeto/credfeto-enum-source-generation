@@ -30,6 +30,19 @@ runs:
     - name: "Dotnet: Build NuGet Config"
       shell: bash
       run: |
+        # Repository variables can be saved with stray whitespace; a blank value must count as unset so a blank cache falls back to its feed.
+        # Sort order: matches the URL validation loop below (each cache before its feed)
+        for feed_variable in \
+            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE \
+            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE \
+            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE \
+            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE; do
+          feed_url="${!feed_variable}"
+          feed_url="${feed_url#"${feed_url%%[![:space:]]*}"}"
+          feed_url="${feed_url%"${feed_url##*[![:space:]]}"}"
+          printf -v "$feed_variable" '%s' "$feed_url"
+        done
+
         # Feed URLs are written into XML attributes, so reject anything that could break out of one.
         feed_url_pattern='^https?://[^[:space:]"'\''<>&]+$'
         for feed_variable in \
