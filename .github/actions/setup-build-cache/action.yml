@@ -36,7 +36,7 @@ runs:
           ''|'false') use_cache="false";;
           'true') use_cache="true";;
           *)
-            echo "::error::use-nuget-cache must be 'true', 'false', or empty/unset"
+            echo "::error::❌ use-nuget-cache must be 'true', 'false', or empty/unset"
             exit 1
             ;;
         esac
@@ -55,7 +55,7 @@ runs:
       run: |
         reject_newlines() {
           case "$2" in
-            *$'\n'*|*$'\r'*) echo "::error::$1 must not contain newlines"; exit 1;;
+            *$'\n'*|*$'\r'*) echo "::error::❌ $1 must not contain newlines"; exit 1;;
           esac
         }
         reject_newlines "nuget-baget-cache" "$NUGET_BAGET_CACHE"
