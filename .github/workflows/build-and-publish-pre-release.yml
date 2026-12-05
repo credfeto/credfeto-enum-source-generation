@@ -39,12 +39,19 @@ jobs:
   # Allocates the build number in its own job so that number allocation is serialised
   # across every branch of the repository, not just per ref
   # Pull requests from forks cannot allocate a build number: their token is read-only.
+  # Dependabot builds never allocate one either: they never publish, so they build with a local
+  # version. A Dependabot build is a dependabot/ branch (github.ref on push, github.head_ref on a
+  # pull request) or the dependabot[bot] actor, so a push to its branch by anyone else never
+  # allocates, publishes or deploys.
   allocate-build-number:
 
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || (github.event.action == 'ready_for_review'
-      && github.event.pull_request.head.repo.full_name == github.repository)
+      && github.event.pull_request.head.repo.full_name == github.repository))
+      && !startsWith(github.ref, 'refs/heads/dependabot/')
+      && !startsWith(github.head_ref, 'dependabot/')
+      && github.actor != 'dependabot[bot]'
 
     runs-on: >-
       ${{startsWith(vars.PRE_RELEASE_BUILD_ENVIRONMENT, '[')
@@ -151,34 +158,57 @@ jobs:
 
     needs: [allocate-build-number]
 
-    # Allocation is skipped only for pull request runs that cannot or need not allocate:
-    # fork pull requests (which build with a local version) and in-repo runs that do not build.
+    # Allocation is skipped only for runs that cannot or need not allocate: fork pull requests
+    # and Dependabot builds (which build with a local version) and in-repo runs that do not build.
     # A failed or cancelled allocation still runs the job, so that it fails the required check
     # instead of skipping it. This relies on cancelled() being true only for a cancelled workflow
     # run, not for a cancelled allocation job alone, which GitHub implies but does not document.
     if: "${{!cancelled()}}"
 
-    # Only a run that allocated a build number builds on the configured runner. Every other run
-    # (a fork pull request, an in-repo run that does not build, or a failed or cancelled allocation) uses
-    # ubuntu-latest, so this relies on the allocation job's if: skipping exactly the first two.
+    # A run that allocated a build number, or a Dependabot build that would have allocated one
+    # (it passes the allocation job's event and fork test), builds on the configured runner, where
+    # the internal restore feeds it keeps are reachable. Every other run (a fork pull request,
+    # including one from a dependabot/ branch, an in-repo run that does not build, or a failed or
+    # cancelled allocation) uses ubuntu-latest, so the event and fork test here must match the
+    # allocation job's if:.
     # Keeping a fork pull request on ubuntu-latest is best effort, not an enforced boundary: a
     # pull_request run uses the workflow files from the pull request's merge ref, so a fork can
     # edit it. The enforced controls are the repository or organisation settings that require
     # approval for fork pull request workflows and that stop self-hosted runner groups being used
     # by public repositories or fork pull requests.
     runs-on: >-
-      ${{needs.allocate-build-number.result != 'success'
-      && 'ubuntu-latest'
-      || (startsWith(vars.PRE_RELEASE_BUILD_ENVIRONMENT, '[')
+      ${{(needs.allocate-build-number.result == 'success'
+      || ((github.event_name != 'pull_request'
+      || (github.event.action == 'ready_for_review'
+      && github.event.pull_request.head.repo.full_name == github.repository))
+      && (startsWith(github.ref, 'refs/heads/dependabot/')
+      || startsWith(github.head_ref, 'dependabot/')
+      || github.actor == 'dependabot[bot]')))
+      && (startsWith(vars.PRE_RELEASE_BUILD_ENVIRONMENT, '[')
       && fromJSON(vars.PRE_RELEASE_BUILD_ENVIRONMENT)
       || vars.PRE_RELEASE_BUILD_ENVIRONMENT
-      || 'ubuntu-latest')}}
+      || 'ubuntu-latest')
+      || 'ubuntu-latest'}}
 
     env:
       ALLOCATION_RESULT: "${{needs.allocate-build-number.result}}"
       IS_FORK_PR: >-
         ${{github.event_name == 'pull_request'
         && github.event.pull_request.head.repo.full_name != github.repository}}
+      # Must match the Dependabot test in the allocation job's if:.
+      IS_DEPENDABOT: >-
+        ${{startsWith(github.ref, 'refs/heads/dependabot/')
+        || startsWith(github.head_ref, 'dependabot/')
+        || github.actor == 'dependabot[bot]'}}
+      # Fork pull requests and Dependabot builds never publish or deploy and are never passed a
+      # publish, deploy or push secret. Only fork pull requests also lose the internal restore
+      # feeds: those stay gated on IS_FORK_PR alone, because a fork can name its branch dependabot/.
+      NO_PUBLISH: >-
+        ${{(github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name != github.repository)
+        || startsWith(github.ref, 'refs/heads/dependabot/')
+        || startsWith(github.head_ref, 'dependabot/')
+        || github.actor == 'dependabot[bot]'}}
       SKIP_BUILD: >-
         ${{github.event_name == 'pull_request'
         && github.event.action != 'ready_for_review'
@@ -220,7 +250,7 @@ jobs:
           echo "ℹ️ Not building: no push run builds release or hotfix branches, so this pull request builds when marked ready for review."
 
       - name: "Check Required Secrets"
-        if: env.IS_FORK_PR != 'true' && env.SKIP_BUILD != 'true'
+        if: env.NO_PUBLISH != 'true' && env.SKIP_BUILD != 'true'
         shell: bash
         run: |
           if [ -z "$SOURCE_PUSH_TOKEN" ]; then
@@ -271,24 +301,28 @@ jobs:
           release-baget-cache: "${{vars.RELEASE_BAGET_CACHE}}"
           npm-cache: "${{vars.NPM_CACHE}}"
 
-      # Pull requests from forks are never passed a secret, even where the repository sends secrets
-      # to fork pull request workflows: every secret input below is blank for them and github-token
-      # is github.token, read-only unless the repository sends write tokens to fork pull request
-      # workflows, so they build and test with a local version and never publish.
+      # Pull requests from forks and Dependabot builds are never passed a secret, even where the
+      # repository sends secrets to fork pull request workflows or has Dependabot secrets: every
+      # secret input below is blank for them and github-token is github.token, read-only unless the
+      # repository sends write tokens to fork pull request workflows, so they build and test with a
+      # local version and never publish. A fork pull request from a dependabot/ branch takes the
+      # fork version.
       - name: "Build and deploy"
         if: env.SKIP_BUILD != 'true'
         uses: ./.github/actions/build
         with:
           production-build: "false"
-          publish: "${{env.IS_FORK_PR != 'true'}}"
+          publish: "${{env.NO_PUBLISH != 'true'}}"
           build-version: >-
             ${{env.IS_FORK_PR == 'true'
             && format('0.0.0-pr{0}.{1}', github.event.pull_request.number, github.run_number)
+            || env.IS_DEPENDABOT == 'true'
+            && format('0.0.0-dependabot.{0}', github.run_number)
             || needs.allocate-build-number.outputs.build-version}}
           npm-production-packager-version: "${{vars.PRODUCTION_PACKAGER_VERSION}}"
-          npm-content-package-wallet-password: "${{env.IS_FORK_PR != 'true' && secrets.CONTENT_PACKAGE_WALLET_PASSWORD || ''}}"
-          npm-package-store-signing-wallet: "${{env.IS_FORK_PR != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET || ''}}"
-          npm-package-store-signing-wallet-password: "${{env.IS_FORK_PR != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET_PASSWORD || ''}}"
+          npm-content-package-wallet-password: "${{env.NO_PUBLISH != 'true' && secrets.CONTENT_PACKAGE_WALLET_PASSWORD || ''}}"
+          npm-package-store-signing-wallet: "${{env.NO_PUBLISH != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET || ''}}"
+          npm-package-store-signing-wallet-password: "${{env.NO_PUBLISH != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET_PASSWORD || ''}}"
           # Fork code must not get the internal NPM registry or its cert, or the additional NuGet
           # restore feeds and their caches, so a fork PR restores only from the public registry and feed.
           npm-registry: "${{env.IS_FORK_PR != 'true' && env.NPM_REGISTRY || ''}}"
@@ -300,10 +334,10 @@ jobs:
           nuget-additional-restore-feed-prerelease-cache: "${{env.IS_FORK_PR != 'true' && env.PRERELEASE_BAGET_CACHE || ''}}"
           nuget-additional-restore-feed-prerelease: "${{env.IS_FORK_PR != 'true' && vars.NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE || ''}}"
           nuget-pack: "${{vars.NUGET_PACK}}"
-          nuget-feed: "${{env.IS_FORK_PR != 'true' && secrets.NUGET_FEED || 'https://api.nuget.org/v3/index.json'}}"
+          nuget-feed: "${{env.NO_PUBLISH != 'true' && secrets.NUGET_FEED || 'https://api.nuget.org/v3/index.json'}}"
           nuget-feed-type: "${{vars.NUGET_FEED_TYPE}}"
-          nuget-username: "${{env.IS_FORK_PR != 'true' && secrets.NUGET_USER_NAME || ''}}"
-          sleet-config: "${{env.IS_FORK_PR != 'true' && secrets.SLEET_CONFIG || ''}}"
+          nuget-username: "${{env.NO_PUBLISH != 'true' && secrets.NUGET_USER_NAME || ''}}"
+          sleet-config: "${{env.NO_PUBLISH != 'true' && secrets.SLEET_CONFIG || ''}}"
           sleet-feed: "${{vars.PRE_RELEASE_SLEET_FEED}}"
           project-to-publish: "${{vars.PROJECT_TO_PUBLISH}}"
           slow-test-threshold-seconds: "${{vars.SLOW_TEST_THRESHOLD_SECONDS}}"
@@ -313,23 +347,23 @@ jobs:
           build-tag: "latest"
           cloud-formation-deploy: "${{vars.CLOUD_FORMATION_DEPLOY}}"
           cloud-formation-stack: "${{vars.CLOUD_FORMATION_STACK}}"
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
-          aws-access-key-id: "${{env.IS_FORK_PR != 'true' && secrets.AWS_DOCKER_CONTAINER_REGISTRY_ACCESS_KEY_ID || ''}}"
-          aws-secret-access-key: "${{env.IS_FORK_PR != 'true' && secrets.AWS_DOCKER_CONTAINER_REGISTRY_SECRET_ACCESS_KEY || ''}}"
+          github-token: "${{env.NO_PUBLISH == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          aws-access-key-id: "${{env.NO_PUBLISH != 'true' && secrets.AWS_DOCKER_CONTAINER_REGISTRY_ACCESS_KEY_ID || ''}}"
+          aws-secret-access-key: "${{env.NO_PUBLISH != 'true' && secrets.AWS_DOCKER_CONTAINER_REGISTRY_SECRET_ACCESS_KEY || ''}}"
           aws-region: "${{vars.AWS_REGION}}"
           docker-container-registry: "${{vars.DOCKER_CONTAINER_REGISTRY_PRE_RELEASE}}"
           aws-load-balancer-hostname: "${{vars.AWS_LOAD_BALANCER_HOSTNAME_DEV}}"
           aws-load-balancer-priority: "${{vars.AWS_LOAD_BALANCER_PRIORITY_DEV}}"
           api-host: "${{vars.AWS_LOAD_BALANCER_HOSTNAME_DEV}}"
           api-prefix: "${{vars.API_PREFIX}}"
-          docker-username: "${{env.IS_FORK_PR != 'true' && secrets.DOCKER_USERNAME || ''}}"
-          docker-access-token: "${{env.IS_FORK_PR != 'true' && secrets.DOCKER_ACCESS_TOKEN || ''}}"
+          docker-username: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_USERNAME || ''}}"
+          docker-access-token: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_ACCESS_TOKEN || ''}}"
           dotnet-docker-platform: "${{vars.DOTNET_DOCKER_PLATFORM}}"
           dotnet-container-platform: "${{vars.DOTNET_CONTAINER_PLATFORM}}"
           sql-server: "${{vars.SQL_SERVER}}"
           sql-db: "${{vars.SQL_DB}}"
           sql-user: "${{vars.SQL_USER}}"
-          sql-password: "${{env.IS_FORK_PR != 'true' && secrets.SQL_PASSWORD || ''}}"
+          sql-password: "${{env.NO_PUBLISH != 'true' && secrets.SQL_PASSWORD || ''}}"
           create-release: false
 
       - name: "Build Version"
