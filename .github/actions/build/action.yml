@@ -502,8 +502,12 @@ runs:
       run: |
         { echo "DEPLOY=true"; echo "RELEASE=true"; } >> "$GITHUB_ENV"
 
+    # A dependabot/ branch never deploys, whoever pushed to it.
     - name: "Deploy check - Is Dependabot"
-      if: (github.actor == 'dependabot[bot]')
+      if: |-
+        startsWith(github.ref, 'refs/heads/dependabot/') ||
+        startsWith(github.head_ref, 'dependabot/') ||
+        github.actor == 'dependabot[bot]'
       shell: bash
       run: |
         { echo "DEPLOY=false";  } >> "$GITHUB_ENV"
