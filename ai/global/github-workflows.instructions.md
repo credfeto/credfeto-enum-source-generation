@@ -192,6 +192,8 @@ Use this consistent field order; omit fields not needed. `name:` is always first
 | Warning / skipped | `⚠️` | Skipped or needs attention |
 | Info / in-progress | `ℹ️` | Neutral informational output |
 
+These are required emoji: write them as the literal characters, as [Required Emoji](communication.instructions.md#required-emoji-mandatory) describes.
+
 See [github-workflows.examples.md](github-workflows.examples.md) for `core.info`/`core.setFailed` and bash `echo` usage examples.
 
 Use `echo "::error::..."` (bash) or `core.setFailed(...)` (github-script) only for conditions that must fail the step.
