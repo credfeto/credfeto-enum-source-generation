@@ -126,6 +126,7 @@ A fork PR's commits live on the fork, so it can be reviewed detached but commits
 An agent may delete a local branch without asking only when all of these hold:
 
 - After `git -C <dir> fetch --all --prune` has succeeded, `git -C <dir> rev-list <branch> --not --remotes`, run as a separate command, prints nothing, so every commit on the branch is on some remote-tracking branch and nothing is lost by deleting it. Use `--all` because `--not --remotes` trusts the remote-tracking refs of every remote, while a fetch without it refreshes only the default remote. Use `--prune` because a fetch without it keeps the remote-tracking ref of a remote branch that has since been deleted, and that stale ref would make commits that are no longer on any remote look safe. Pass it explicitly even on a machine that sets `fetch.prune`, because the rule cannot rely on local git configuration.
+- If `git -C <dir> fetch --all --prune` exits non-zero (for example because one stale or unreachable remote makes `--all` fail), do not delete any branch. Keep every branch and report the fetch failure output verbatim, so the human can fix or remove the broken remote. Do not retry with a narrower fetch (a single remote, or without `--all`), because that would bypass the check.
 - The branch is not checked out in any worktree, including one a human created (`git -C <dir> worktree list`).
 - It is not `main`, `master`, `develop` or `release/*`.
 
