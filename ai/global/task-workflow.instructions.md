@@ -214,7 +214,7 @@ Whenever an instruction file is added or updated, re-evaluate all open branches 
 ## Issue Tracking
 
 - Only update issues if `cfwf` is installed and authenticated (`cfwf auth status`); otherwise read code and git log for state.
-- Each sub-issue must list files with status: `❌ Not started` / `🔄 In progress` / `✅ Done`; update after each commit+push.
+- Each sub-issue must list files with status: `[ ] Not started` / `[~] In progress` / `[x] Done`; update after each commit+push. The markers are plain ASCII so the update can be posted through Bash; see [Comment and Body Text](github-cli.instructions.md#comment-and-body-text-mandatory-heredoc-never-n).
 - The top-level issue tracks only handler/app-level status (which sub-issues are open or closed by merged PRs, branches merged).
 - Update the sub-issue after each significant commit+push; update the top-level issue when overall status changes.
 - When resuming, update the issue with current state before continuing.
