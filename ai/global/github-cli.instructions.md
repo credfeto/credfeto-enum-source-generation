@@ -318,6 +318,8 @@ COMMENT
 
 Only one input of a command can be `-`. For `cfwf pr hand-off`, pass the description on stdin and leave out `--body-file` unless the review record needs extra text.
 
+Text posted through Bash (comment, issue and PR bodies, HEREDOC bodies included) must be plain ASCII only, because the `reject-obfuscated-commands` hook rejects any command containing non-ASCII bytes. Use ASCII markers such as `[ ]`, `[~]` and `[x]` instead of emoji.
+
 ## Common Mistakes
 
 Check here before assuming a `cfwf` flag or field exists.
