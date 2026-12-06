@@ -205,6 +205,15 @@ Committed scripts and workflow steps do not pass through these hooks, so a fixed
 there may still use `xargs -0r`; see
 [Git File Lists](shell-scripts.instructions.md#git-file-lists).
 
+## Run Each Command Plainly (MANDATORY)
+
+This applies to every tool (`npm`, `dotnet`, `bun`, `pip`, `git` and so on), not to one in particular.
+
+- Run each command as one plain command from the working directory.
+- Never add a `cd`, a `;` or `&&` chain, a redirect to a file (such as `> $TMPDIR/out.log`), or a pipe (such as `| tail`): each of those forms makes the permission allow list reject the call, while the plain form is allowed.
+- Read the output from the tool result instead of redirecting or piping it.
+- A tool-specific directory option (such as `npm --prefix <dir>` or `git -C <dir>`) is allowed only where that tool's own instructions say so, and only for a directory inside the allowed roots.
+
 ## Reference: Installed Hook Set
 
 The exact hook set installed at the time this file was written. The hooks are root-owned copies
