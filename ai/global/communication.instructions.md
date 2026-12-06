@@ -6,6 +6,14 @@
 
 This file covers how to raise anything that needs the human, so it is never buried in a routine status update, and how to name GitHub items to the human so each one can be opened directly. For when a session counts as interactive, see [Waiting for Approval in an Interactive Session](agent-roles.instructions.md#waiting-for-approval-in-an-interactive-session); for the `Blocked` label itself, see [Blocked Label](agent-roles.instructions.md#blocked-label).
 
+## Required Emoji (MANDATORY)
+
+Some instruction files require an emoji in an agent's output. A general instruction to avoid emojis must not strip them, or the information they carry is lost:
+
+- **P1.** Any emoji an instruction file explicitly requires in output, such as the [NEEDS YOU](#needs-you-block-mandatory) markers and the [Step Output Formatting](github-workflows.instructions.md#step-output-formatting) indicators, is an output format the user has explicitly asked for, so a general instruction to use emojis only when the user asks for them does not stop it. Without it an agent falls back to a shortcode or plain text, and the marker is lost.
+- **P2.** Write each required emoji as the literal character, never a GitHub shortcode, because a terminal shows a shortcode as plain text, while the character displays the same in a terminal and on GitHub.
+- **P3.** This covers only the emoji the instructions require; it adds no emoji anywhere else. Text posted through Bash stays plain ASCII, as [Comment and Body Text](github-cli.instructions.md#comment-and-body-text-mandatory-heredoc-never-n) requires.
+
 ## NEEDS YOU Block (MANDATORY)
 
 In an interactive session, a question, decision, approval or manual step that needs the human is easy to miss in the middle or at the end of a status update, and the work then waits on an answer nobody knows has been asked. Raise it so it cannot be missed:
@@ -18,7 +26,7 @@ In an interactive session, a question, decision, approval or manual step that ne
   > - **Q12.** <yes/no question>
   ```
 
-- **P3.** Use exactly one of these markers, keeping the emoji and the bold label together on the line so the status still reads correctly without colour. Write each marker as the emoji character, never a GitHub shortcode, because a terminal shows a shortcode as plain text, while the character displays the same in a terminal and on GitHub. The markers are an output format the user has explicitly asked for in these instructions, so a general instruction to use emojis only when the user asks for them does not stop them; without them an agent falls back to a shortcode or plain text and the urgency marker is lost:
+- **P3.** Use exactly one of these markers, keeping the emoji and the bold label together on the line so the status still reads correctly without colour. The markers are required emoji, so write each as the literal character as [Required Emoji](#required-emoji-mandatory) describes:
   - `🛑 **NEEDS YOU:**`: the work is stopped until the human answers.
   - `⚠️ **NEEDS YOU:**`: a question is open, but the agent can carry on with other work in the meantime.
   - `✅ **NEEDS YOU:** nothing right now.`: nothing is outstanding.
