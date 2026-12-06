@@ -13,7 +13,7 @@
 
 ## NuGet Restore Dependency Errors (MANDATORY)
 
-Restore errors `NU1603` and `NU1605` are dependency problems in the repository, not package-feed or infrastructure failures: fix them in your own PR and never add `Blocked` for them. Search the knowledge base for the error code first, as [Tooling Problems](learnings.instructions.md#tooling-problems-read-before-blocking-write-after-solving-mandatory) requires, because fixes for them are recorded there.
+Restore errors `NU1603` and `NU1605` are dependency problems in the repository, not package-feed or infrastructure failures: fix them in your own PR and never add `Blocked` for them. Search the knowledge base for the error code before attempting the fix, and add or update the note once it is fixed, as [Tooling Problems](learnings.instructions.md#tooling-problems-search-first-record-every-fix-mandatory) requires, because fixes for them are recorded there.
 
 - `NU1603` (`<Pkg> X depends on <Dep> (>= A) but <Dep> A was not found ... B was resolved instead`): update `<Pkg>` to its latest version, whose dependency on `<Dep>` the feed normally has. If no newer `<Pkg>` clears it, add a direct `PackageReference` to `<Dep>` at the resolved version B.
 - `NU1605` (`Detected package downgrade: <Dep> from <newer> to <older>`): a direct reference to `<Dep>` is lower than the version a dependency now needs. Raise the direct reference to `<newer>`. A direct reference to a package that is also a transitive dependency (such as `System.Security.Cryptography.Pkcs`) is usually a security pin over a vulnerable transitive version: raise it, never remove it, because removing it brings the vulnerable version back.
