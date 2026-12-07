@@ -15,20 +15,26 @@
 - Run every npm command as one plain command, as [Run Each Command Plainly](claude-hooks.instructions.md#run-each-command-plainly-mandatory) requires for every tool. When `package-lock.json` is not at the repo root, add `--prefix <dir>`, where `<dir>` is the relative path inside the repo holding it (e.g. `src`).
 - Run `npm ci` and `npm install` with the tool's `run_in_background`, then wait for them and read their output as [Background Tasks and Monitor Tool](task-workflow.instructions.md#background-tasks-and-monitor-tool-mandatory) describes.
 - Never use a `--prefix` outside the allowed directories: the `enforce-allowed-dirs` hook blocks it.
+- When a `package.json` has no `package-lock.json` beside it, run no npm command for that folder; follow [Missing Lockfile](#missing-lockfile-mandatory) instead.
 
 ## Installing Dependencies (MANDATORY)
 
-- This covers installing from an existing lockfile; regenerating or updating `package-lock.json` follows [Fixed Package Versions](#fixed-package-versions).
+- This covers installing from an existing lockfile; regenerating or updating `package-lock.json` follows [Fixed Package Versions](#fixed-package-versions), and a `package.json` with no lockfile follows [Missing Lockfile](#missing-lockfile-mandatory).
 - Install with exactly `npm ci --ignore-scripts`, plus `--prefix` where [Running npm Commands](#running-npm-commands-mandatory) requires it.
 - Never install without `--ignore-scripts`, and never run `npm rebuild`: CI installs without scripts too, so builds must not depend on them.
 - When `node_modules` is missing (it is absent at the start of every session), run `npm ci --ignore-scripts` before committing: the lint and test pre-commit hooks load packages from it and fail without it.
+
+## Missing Lockfile (MANDATORY)
+
+- When a `package.json` has no `package-lock.json` in the same folder (for example the first package in a new folder), do not run `npm install` or `npm ci`, do not create a lockfile with `--package-lock-only` or any other command, and do not run npm from the repo root as a workaround: `npm ci` needs an existing lockfile, a generated one would be unreviewed, and a root run leaves a stray `package.json`, `package-lock.json` or `node_modules` at the repo root.
+- Stop, post a comment naming the folder that lacks a lockfile, add the `Blocked` label with `cfwf issue block` or `cfwf pr block` as [Blocked Label](agent-roles.instructions.md#blocked-label) describes, and ask the human to create and commit the lockfile manually.
 
 ## Fixed Package Versions
 
 - Always use **exact (pinned) version numbers** in `package.json`, no `^` or `~` prefixes.
 - New packages must be added with `npm install --save-exact --ignore-scripts` (or `npm install -E --ignore-scripts`) to avoid range specifiers.
 - Dev dependencies must also use exact versions: `npm install --save-dev --save-exact --ignore-scripts`.
-- Regenerate `package-lock.json` with `npm install --package-lock-only --ignore-scripts`.
+- When a `package-lock.json` already exists, regenerate it with `npm install --package-lock-only --ignore-scripts`.
 - Do not use `*`, `latest`, or any semver range expressions.
 - Updates to existing packages must be **explicit and intentional**: specify the target version directly rather than relying on range resolution.
 - When updating a package, update only that package (and its required peer dependencies); do not allow transitive upgrades to pull in unreviewed version changes.
