@@ -14,7 +14,9 @@ locate code. It applies only to a repository that has a CodeGraph index (see
   relevant symbols plus the call paths between them, including dynamic-dispatch hops that `grep`
   cannot follow.
 - Naming a file or symbol in the query returns its current, line-numbered source.
-- If the tool is listed but deferred, load it by name through tool search, then call it.
+- If `codegraph_explore` (`mcp__codegraph__codegraph_explore`) is listed by name only, load it as
+  [Load Deferred MCP Tools Before Their First Call](tool-preferences.instructions.md#load-deferred-mcp-tools-before-their-first-call-mandatory)
+  describes, then call it.
 
 ## Detecting the Index
 
