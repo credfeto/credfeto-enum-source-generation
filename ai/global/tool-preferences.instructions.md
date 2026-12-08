@@ -31,6 +31,17 @@ them, whether via Bash or a built-in tool:
 The pre-execution deny hooks are the backstop for this rule, not the first line of defence: a denied
 search means the command was written wrongly, not that the hook is over-strict.
 
+## Load Deferred MCP Tools Before Their First Call (MANDATORY)
+
+Some sessions list MCP tools (`mcp__<server>__<tool>`) by name only and load a tool's parameters on
+request. A tool listed that way is available, not missing:
+
+- Before the first call to such a tool in a session, load its schema by its exact name through the
+  tool-search tool. One load covers the rest of the session; do not load it again.
+- Load every tool you expect to use from one server in a single search, not one at a time.
+- Never call an MCP tool with empty or guessed arguments to discover its parameters; load its schema
+  instead.
+
 ## Prefer `cfwf` or a Local Clone Over Fetching GitHub URLs (MANDATORY)
 
 When looking up content that lives on GitHub - a file, PR, issue, diff, commit, release, or repo
