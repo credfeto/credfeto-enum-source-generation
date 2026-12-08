@@ -297,7 +297,7 @@ Overloads accept `string`, typed object (serialised to JSON), or `HttpStatusCode
 If `FunFair.Test.Common` or `FunFair.Test.Infrastructure` provides a helper for a pattern you are about to write from scratch, use the library version. Examples of patterns NOT to reinvent:
 
 - Custom `ILogger<T>` mocks → `this.GetTypedLogger<T>()`
-- Custom `TimeProvider` fakes → `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing`
+- Custom `TimeProvider` fakes → `MockDateTimeSources` (`Past`, `Future`, `AdvancingDateTimeUseWithCaution`) from `FunFair.Test.Infrastructure`
 - Custom `IHttpClientFactory` setups → `MockCreateClientWithResponse`
 
 ## Constructor-Bypassing Instantiation (MANDATORY)
@@ -449,8 +449,8 @@ Use `Credfeto.Exceptions.SourceGenerator` to define exception types; it generate
 
 - Use `System.TimeProvider` (.NET 8+) for all time abstractions.
 - Never use `Credfeto.Date.ICurrentTimeSource` or `FunFair.Common.Services.IDateTimeSource`; these are obsolete.
-- In tests, use `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing`; never roll a custom mock.
-- Migrate any code touching `ICurrentTimeSource` or `IDateTimeSource` to `TimeProvider`/`FakeTimeProvider` as part of that work.
+- In tests, always obtain a time provider from `MockDateTimeSources` (`Past`, `Future`, `AdvancingDateTimeUseWithCaution`); each returns a `FakeTimeProvider`, so call `Advance()`/`SetUtcNow()` on it to move the clock. Never construct `FakeTimeProvider` directly and never roll a custom mock.
+- Do not add an explicit `Microsoft.Extensions.TimeProvider.Testing` PackageReference to test projects; it arrives transitively via `FunFair.Test.Infrastructure`.
 
 ### Test Date Values (MANDATORY)
 
@@ -462,7 +462,7 @@ Never use hardcoded literal dates (e.g. `new DateTime(2024, 1, 1)`) in tests. Us
 | A date in the future | `MockDateTimeSources.Future` |
 | A date that advances over time (use sparingly) | `MockDateTimeSources.AdvancingDateTimeUseWithCaution` |
 
-- `MockDateTimeSources.AdvancingDateTimeUseWithCaution` advances the clock as the test runs; only use it when the test genuinely requires elapsed time. Prefer `Past` or `Future` for all other cases.
+- `MockDateTimeSources.AdvancingDateTimeUseWithCaution` auto-advances the clock by one day on each read (not wall-clock time); only use it when the test genuinely requires time to move on its own. Prefer `Past` or `Future` for all other cases.
 
 ## Conditional Compilation and Dead Code
 
