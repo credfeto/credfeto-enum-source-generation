@@ -167,7 +167,7 @@ Use this consistent field order; omit fields not needed. `name:` is always first
         if: <condition>       # only when conditionally run
         uses: owner/action@vX.Y.Z
         env:
-          MY_VAR: ${{inputs.some-input}}  # pass user-controlled values via env to prevent injection
+          MY_VAR: "${{inputs.some-input}}"  # pass user-controlled values via env to prevent injection
         with:
           setting: "value"
 ```
@@ -178,8 +178,30 @@ Use this consistent field order; omit fields not needed. `name:` is always first
 - `if:` follows `id:` (or `name:` when no `id:`).
 - **`shell: bash` is mandatory on every `run:` step.**
 - `env:` and `with:` values are **maps**, never list syntax.
-- All string values must be double-quoted.
+- Quote these string values with double quotes: every value under `with:` and `env:`, `name:`, `description:`, `using:`, branch and path list items, and `concurrency.group`.
+- Leave these unquoted: `id:`, `shell:`, `if:`, `runs-on:`, `uses:`, booleans, numbers, block scalars (`run: |`, `script: |`) and one-line `run:` commands.
 - Indentation: 2 spaces per YAML level; steps under `steps:` indented 6 spaces, fields within a step 8 spaces.
+
+Correct:
+
+```yaml
+      - name: "Step Name"
+        id: step-id
+        uses: owner/action@vX.Y.Z
+        with:
+          setting: "value"
+          enabled: true
+```
+
+Wrong (`name:` and `with:` string unquoted, `id:` quoted):
+
+```yaml
+      - name: Step Name
+        id: "step-id"
+        uses: owner/action@vX.Y.Z
+        with:
+          setting: value
+```
 
 ## Step Output Formatting
 
