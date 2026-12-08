@@ -178,7 +178,7 @@ Round caps: use these values unless the run sets its own (the orchestrator passe
 
 #### Phase A: Simplify (up to `MAX_SIMPLIFY_ITERATIONS` rounds)
 
-- **P1.** Update Workflow board to **AI Simplify** (if the repo has a Workflow board).
+- **P1.** Update Workflow board to **AI Simplify** (if the repo has a Workflow board; [best-effort](#board-updates-are-best-effort)).
 - **P2.** Have Code Fixer run `/simplify` against the diff and keep its edits. `/simplify` applies reuse, simplification, efficiency, and altitude cleanups directly rather than just reporting them, so it has to run in the role that edits files, not in the Orchestrator. Code Fixer also applies [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the modified files.
 - **P3.** If `/simplify` changed any files: send the edits through the rest of the [review-fix route](task-workflow.instructions.md#review-fix-route), with Changelog (correction) run against the resulting diff, then return to P2 to re-run against the resulting diff.
 - **P4.** Once `/simplify` makes no further changes: have Code Fixer run the [Pattern Sweep](code-quality.instructions.md#pattern-sweep-mandatory) for each construct in the net Phase A diff (the commits since P1), not per round, because rounds may revert each other and each sweep would widen the next round's diff. A change with no repeatable construct (a local rename or restructuring) has nothing to sweep. If the sweep changed files: send each construct's sweep through the review-fix route on its own as in P3, one at a time per [One change at a time](task-workflow.instructions.md#one-change-at-a-time), then proceed to Phase B instead of returning to P2 (Phase B re-covers the swept code).
@@ -190,7 +190,7 @@ Round caps: use these values unless the run sets its own (the orchestrator passe
 
 #### Phase B: Code review (up to `MAX_CODE_REVIEW_ITERATIONS` rounds)
 
-- **P1.** Update Workflow board to **AI Review** (if the repo has a Workflow board).
+- **P1.** Update Workflow board to **AI Review** (if the repo has a Workflow board; [best-effort](#board-updates-are-best-effort)).
 - **P2.** Run: `/code-review --comment`. This intentionally re-covers the reuse/simplification/efficiency categories Phase A's `/simplify` already applied: `/simplify` fixes silently, and this step verifies nothing was missed and separately checks correctness, which `/simplify` does not (security and compliance are not covered by either command; they remain Phase C's job). Expect P2 to usually find nothing in the reuse/simplification/efficiency categories Phase A already handled. Also apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the modified files.
 - **P3.** If NO findings were posted: proceed to Phase C.
 - **P4.** <a id="phase-b-convergence"></a>Otherwise, judge convergence yourself from the PR's history of prior code-review comments: are this round's findings substantively new/distinct, or substantially a repeat of findings already reported (and left unresolved, or fixed and now recurring) in an earlier round? `MIN_REVIEW_CONVERGENCE_ROUNDS` must be set below `MAX_CODE_REVIEW_ITERATIONS`; otherwise the round-cap bullet below always fires first and the non-blocking exit can never trigger.
@@ -205,7 +205,7 @@ If a change proposed by `/simplify` (Phase A) or a finding raised by `/code-revi
 
 #### Phase C: Security review (up to `MAX_SECURITY_REVIEW_ITERATIONS` rounds)
 
-- **P1.** Update Workflow board to **AI Security Review** (if the repo has a Workflow board).
+- **P1.** Update Workflow board to **AI Security Review** (if the repo has a Workflow board; [best-effort](#board-updates-are-best-effort)).
 - **P2.** Run: `/security-review`. Also apply [IDE MCP Code Analysis](code-quality.instructions.md#ide-mcp-code-analysis-mandatory) to the modified files.
 - **P3.** If NO findings are reported: proceed to Phase D.
 - **P4.** <a id="phase-c-convergence"></a>This mirrors Phase B's [P4](#phase-b-convergence) exactly (substituting security-review for code-review); keep both in sync when editing either. Judge convergence yourself from the PR's history of prior security-review comments: are this round's findings substantively new/distinct, or substantially a repeat of findings already reported (and left unresolved, or fixed and now recurring) in an earlier round? `MIN_REVIEW_CONVERGENCE_ROUNDS` must be set below `MAX_SECURITY_REVIEW_ITERATIONS`; otherwise the round-cap bullet below always fires first and the non-blocking exit can never trigger.
@@ -215,7 +215,7 @@ If a change proposed by `/simplify` (Phase A) or a finding raised by `/code-revi
 
 #### Phase D: AI Coverage (up to `MAX_COVERAGE_ITERATIONS` rounds)
 
-- **P1.** Update Workflow board to **AI Coverage** (if the repo has a Workflow board).
+- **P1.** Update Workflow board to **AI Coverage** (if the repo has a Workflow board; [best-effort](#board-updates-are-best-effort)).
 - **P2.** Run the [AI Coverage Phase Decision Procedure](coverage-ratchet.instructions.md#ai-coverage-phase-decision-procedure-mandatory) from [coverage-ratchet.instructions.md](coverage-ratchet.instructions.md): compare the branch's live per-language coverage against the Overall figures in `COVERAGE.md` on `origin/main`. Have Code Tester measure the branch's coverage and report the per-language figures, as the procedure's [P3](coverage-ratchet.instructions.md#coverage-decision-measure) requires, and only compare and decide yourself, because measuring runs build and test commands, which the Orchestrator never runs. Non-code-only branches (dependency bumps, workflow/SQL/shell/Docker/docs-only changes) skip the ratchet entirely, without reading or writing `COVERAGE.md`: the procedure posts `Non-code change: coverage ratchet skipped`, moves the board to **Human Review**, and stops (see that file's [Non-Code-Only Branches](coverage-ratchet.instructions.md#non-code-only-branches-skip-dont-measure)). A missing `COVERAGE.md` on `origin/main` is the separate bootstrap case: it skips the comparison and passes automatically, but still goes through the procedure's [On success](coverage-ratchet.instructions.md#coverage-decision-on-success) step to commit the `COVERAGE.md` the `coverage` tool writes.
 - **P3.** <a id="phase-d-on-failure"></a>On failure (any language's branch coverage below its baseline): the procedure judges the round cap and the round-over-round trend itself and acts accordingly (full branching, including the round-cap `Blocked` exit and the judged-unlikely-to-close `Blocked` exit, is at the decision procedure's [P6](coverage-ratchet.instructions.md#coverage-decision-on-failure)), unlike Phase B/C's findings-based judgment, because coverage has a natural numeric signal to trend on. **STOP** after the procedure's status/`Blocked` comment either way; a status-comment outcome means the next cycle picks the resulting Development work back up, a `Blocked` outcome needs a human.
 - **P4.** On success: the procedure moves the board to **Human Review** and posts a status comment; proceed to Phase E.
@@ -289,6 +289,21 @@ cfwf workflow-status --check --repo <owner/repo> (--pr <n> | --issue <n>)
 
 - `--set` adds the item to the board if it is not already there and sets the workflow status, then prints `Set <url> to <status>`. Exit 0 means GitHub accepted the write; a non-zero exit means the write failed. It deliberately does not read the value back, because GitHub lags behind writes; see [GitHub State Lags Behind Writes](github-cli.instructions.md#github-state-lags-behind-writes-mandatory).
 - `--check` prints the current workflow status and exits non-zero if the item is not on the board. The output starts with the status name: match the name exactly and ignore anything after it.
+
+<a id="lifecycle-commands-that-move-the-board"></a>These lifecycle commands and steps already move the board as part of what they do, so run no separate `cfwf workflow-status --set` after them, because a second write only repeats or overwrites the move:
+
+| Command or step | Board status it sets |
+| --- | --- |
+| `cfwf issue create` | **Not Started** |
+| `cfwf issue post-plan` | **Planning** |
+| `cfwf pr create` | **Development** |
+| `cfwf pr take-back` | **Development** |
+| `cfwf pr hand-off` | **Human Review** |
+| [AI Coverage Phase Decision Procedure](coverage-ratchet.instructions.md#ai-coverage-phase-decision-procedure-mandatory) (on success or the non-code-only skip) | **Human Review** |
+
+<a id="board-updates-are-best-effort"></a>**Board updates are best-effort.** If the board-setting tool or command is unavailable or denied in the session, skip that board update silently and carry on with the rest of the step. Never treat it as a blocker, never ask a question or add `Blocked` because of it, and never mention it in the final report, because the board only tracks the work and a missed move is corrected by the next step that sets it. This covers only the board write itself: a lifecycle command in the table above is still required for its other effects, the live-chat **Approved** move below keeps its own handling, and a board read that fails is handled where it is used (for example [Plan First](#issue-workflow-plan-first-new-issues-only)'s failed read is never approval).
+
+Agents never set **Approved**: `cfwf` refuses that move (exit 10), because only a human may approve a plan. The sole exception is the live-chat approval attempt in [Waiting for Approval in an Interactive Session](#waiting-for-approval-in-an-interactive-session), which already expects the refusal and says what to do with it.
 
 ### On Hold Label
 
