@@ -146,6 +146,8 @@ Instead:
   permission system cannot prove what the call will touch from its text alone.
   - `git -C <dir> <command>`, not `cd <dir>; git <command>` or `cd <dir> && git <command>` (see
     [Running Git Commands in a Specific Directory](git.instructions.md#running-git-commands-in-a-specific-directory)).
+    For a read-only status, diff, log or fetch, the git MCP tool avoids the shell form entirely; see
+    [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available).
   - Literal values, not `$VAR` or any other shell expansion, because an allow rule matches the
     text as written and cannot see what a variable expands to.
   - One simple command per call, not a `;` or `&&` chain, because every part of a chain must match
