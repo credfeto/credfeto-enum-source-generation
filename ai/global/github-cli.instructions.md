@@ -143,7 +143,7 @@ Every issue raised must be on the "Workflow" project linked to the repository it
 cfwf workflow-status --set --repo <owner>/<repo> --issue <number> --status "Not Started"
 ```
 
-The other `cfwf` board commands are in [agent-roles.instructions.md](agent-roles.instructions.md#workflow-board).
+The other `cfwf` board commands are in [agent-roles.instructions.md](agent-roles.instructions.md#workflow-board). The lifecycle commands that already move the board, and so need no separate `--set` after them, are listed in [Lifecycle Commands That Move the Board](agent-roles.instructions.md#lifecycle-commands-that-move-the-board); a board update that is unavailable or denied is skipped silently, as [Board Updates Are Best-Effort](agent-roles.instructions.md#board-updates-are-best-effort) describes.
 
 ## Pull Requests
 
