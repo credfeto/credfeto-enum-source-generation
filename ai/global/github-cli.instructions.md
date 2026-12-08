@@ -38,7 +38,7 @@ The tool for a command is named after it: `cfwf <group> <command>` is `mcp__cfwf
 
 The `cfwf` examples in this and every other instruction file name the operation and its inputs. They are not a choice of route: run each one through its MCP tool when the tool exists, and use the command form only under P1.
 
-Before your first `cfwf` command in a session, look up the `cfwf` MCP tools. Some sessions list MCP tools by name only and load a tool's parameters on request (for example with a tool-search tool); a tool listed that way is available, so load it by name and call it. Only when no `mcp__cfwf__` tool for the operation is listed, and none is found by that lookup, is the command line allowed.
+Load the `cfwf` MCP tools as [Load Deferred MCP Tools Before Their First Call](tool-preferences.instructions.md#load-deferred-mcp-tools-before-their-first-call-mandatory) describes. Only when no `mcp__cfwf__` tool for the operation is listed, and none is found by that load, is the command line allowed.
 
 When you do use the command line, run **one `cfwf` command per Bash call**, on its own: no `;`, `&&`, `|` or `echo exit=$?` around it. Read its exit code from the tool result. A compound command that contains `cfwf` is refused in unattended runs and stalls the session. When you need several facts about a PR at once (its metadata, board status, check verdict, when it was marked ready, recent comment activity), run `cfwf pr status` once instead of several commands: it exists so you never need to chain them.
 
