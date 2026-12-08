@@ -3,7 +3,7 @@
 name: "PR: Lint"
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review, unlocked]
+    types: [opened, edited, synchronize, reopened, ready_for_review, unlocked, labeled, unlabeled]
     branches:
       - main
 
