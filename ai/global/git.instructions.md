@@ -118,7 +118,7 @@ When the `git` MCP server is connected, run these read-only operations through i
 - **P1.** Use the tool whenever the server is connected. If it is listed but deferred, load it by name through tool search, then call it.
 - **P2.** Fall back to `git -C <dir> <command>` only when the server is not connected in this session, or the operation needs an option the tool does not offer (for example `git -C <dir> fetch --all --prune` in [Deleting Local Branches](#deleting-local-branches), which needs every remote, and `git -C <dir> fetch origin pull/<number>/head` in [Reviewing a PR Locally](#reviewing-a-pr-locally), which needs a ref outside `origin`'s branches and the `FETCH_HEAD` it leaves). Say so in your report when you fall back because the server is not connected: a configured server that failed to connect is a fault to fix.
 - **P3.** `mcp__git__fetch` has no ref parameter and always fetches every branch of `origin`, so it satisfies every rule that asks for `git -C <dir> fetch origin <branch>` (including `main`); it updates `origin/main` and `origin/<branch>` together. It does not fetch other refs such as `pull/<number>/head`.
-- **P4.** This covers read-only operations only. Every operation that changes the repository (stage, commit, push, rebase, `git switch`, `git restore`) keeps the rules written for it in this file and in [git-commits.instructions.md](git-commits.instructions.md) and [git-rebasing.instructions.md](git-rebasing.instructions.md).
+- **P4.** This covers read-only operations only. Every operation that changes the repository (stage, commit, push, rebase, `git switch`, `git restore`) keeps the rules written for it in this file and in [git-commits.instructions.md](git-commits.instructions.md) and [git-rebasing.instructions.md](git-rebasing.instructions.md); deleting or renaming a tracked file is covered in [Deleting or Renaming Tracked Files](#deleting-or-renaming-tracked-files-mandatory).
 
 ## File Names and Git File Lists (MANDATORY)
 
@@ -126,6 +126,39 @@ When the `git` MCP server is connected, run these read-only operations through i
 - Read git file lists NUL-separated, never split on newlines: files from elsewhere may have any name, and without `-z` git quotes and escapes non-ASCII or quote-containing paths, so the printed names no longer match the files:
   - Produce the list with `-z`: `git ls-files -z`, `git diff --name-only -z`.
   - Split captured output with `split('\0').filter(Boolean)`, because `-z` also ends the last entry with NUL and a plain split leaves a trailing empty name; for shell scripts see [Git File Lists](shell-scripts.instructions.md#git-file-lists).
+
+## Deleting or Renaming Tracked Files (MANDATORY)
+
+- When a git MCP server bound to the repository being worked on is connected, delete a tracked file with `mcp__git__rm` and rename or move one with `mcp__git__mv`, because the server checks every path before git sees it and acts only inside its own repository.
+- Each of those tools changes the work tree and stages the change in one call; stage any other change with `mcp__git__add`, naming only the work item's own paths, never a moved or renamed folder as a whole.
+- `mcp__git__rm` refuses a file with uncommitted changes. Recover in this order:
+  - **P1.** Run the [delete checks](#tracked-file-delete-checks).
+  - **P2.** Discard its edits with `mcp__git__restore` (`staged` and `worktree` both set), because deleting the file loses those edits anyway.
+  - **P3.** Call `mcp__git__rm` again.
+- `mcp__git__mv` refuses a destination that exists: run the [rename checks](#tracked-file-rename-checks).
+- To rename or move a folder with `mcp__git__mv`, run the [folder move checks](#tracked-folder-move-checks), before the call and once it returns, because nothing refuses a folder that holds untracked or ignored files.
+- Never fall back to plain `rm`/`mv` to get past either refusal, because the refusal is what stops uncommitted edits being lost or an existing file being overwritten, and the plain commands skip that guard.
+- When no git MCP server bound to the repository is connected (none is connected, or its server instructions name a different repository), use the plain commands below. Nothing refuses an unsafe plain `rm` or `mv`, so run the checks below before every one, not only after a refusal.
+- Delete a tracked file with `rm <path>`, after the [delete checks](#tracked-file-delete-checks), then stage the deletion with `git -C <dir> add -A <path>`.
+- Delete only tracked files on the plain route, and never run `rm -r` or `rm -rf` on a folder, because that also deletes the folder's untracked and ignored files (such as `.env` or local config), which git cannot recover. To delete a tracked folder:
+  - **P1.** Run the [delete checks](#tracked-file-delete-checks) and `git -C <dir> status --ignored -uall -- <path>`; if it lists any untracked or ignored file, stop and ask. Then list its tracked files with `git -C <dir> ls-files -z -- <path>`.
+  - **P2.** `rm` the listed files, written out as literal operands (several per command is fine), never through `xargs`, a loop or `$(...)`, then stage the deletions with `git -C <dir> add -u -- <path>`, which stages only changes to tracked files, so nothing untracked under the folder is committed.
+  - **P3.** If the folder itself must go, remove the folders left empty with `rm -d <folder>`, deepest first, which refuses a folder that is not empty.
+- Rename or move a single tracked file with `mv <old> <new>`, after the [rename checks](#tracked-file-rename-checks), then stage both paths with `git -C <dir> add -A <old> <new>`, so that git records a rename rather than a deletion with an unrelated untracked file beside it.
+- Never use that single-file route for a folder, because `mv` carries the folder's untracked files and the files ignored only by rules tied to the old path along with it, and staging the new path would commit them. To rename or move a tracked folder:
+  - **P1.** Run the [rename checks](#tracked-file-rename-checks) and the [folder check before the move](#folder-move-check-before).
+  - **P2.** `mv <old> <new>`.
+  - **P3.** Stage with `git -C <dir> add -u -- <old>`, then `git -C <dir> add -- <new>`; after a clean P1, `<new>` holds only formerly tracked files. Then run the [folder check after the move](#folder-move-check-after).
+- <a id="tracked-file-delete-checks"></a>The delete checks, for either route: run the `git status` check [Destructive Commands](#destructive-commands-mandatory) requires, and stash or commit as that section says any edits to the file you did not just create and intend to discard. `git status` does not list ignored files, so delete only paths git tracks (`mcp__git__rm` removes only tracked files, even with `recursive: true`).
+- <a id="tracked-file-rename-checks"></a>The rename checks, for either route: the destination must not exist on disk, tracked, untracked or ignored (choose one that does not, or deal with the existing file first), and its folder must exist (create it if it is missing). `git status` does not list ignored files, so check the path itself.
+- <a id="tracked-folder-move-checks"></a>The folder move checks, for either route, because a folder move carries the folder's untracked files and the files ignored only by rules tied to the old path to the new path, where staging could commit them. Run them with the git CLI, because `mcp__git__status` takes no path:
+  - **P1.** <a id="folder-move-check-before"></a>Before the move, run `git -C <dir> status --ignored -uall -- <old>`; if it lists any untracked or ignored file, stop and ask.
+  - **P2.** <a id="folder-move-check-after"></a>Once the move is staged, run `git -C <dir> status --ignored -uall -- <new>`; if it lists any untracked or ignored file, stop and ask (after a clean P1, an ignore rule matches the new path).
+- Never use `git rm` or `git mv`, because the `enforce-git-policy` hook refuses them (see [Installed Hook Set](claude-hooks.instructions.md#reference-installed-hook-set)). The git MCP tools and, for a form that deletes or moves the file in the work tree, the plain `rm`/`mv` route are the sanctioned alternatives whichever hook version is installed, even an older one whose deny message says not to reach the same outcome another way, because, followed as this section gives them (the folder procedures included), they produce the same staged change as `git rm`/`git mv`, the MCP tools act only inside their own repository and `enforce-allowed-dirs` still checks every path given to `rm`/`mv`. This sanction is not a precedent for any other hook block; for those, follow [A Hook Block Is Not a Puzzle to Solve](claude-hooks.instructions.md#a-hook-block-is-not-a-puzzle-to-solve-never-work-around-it-mandatory).
+- <a id="git-rm-no-plain-route"></a>The hook stops these forms outright when they come before the first `--` that ends the options (a `--` given as the value of `--pathspec-from-file` does not end them), and the plain `rm`/`mv` route does not apply to them:
+  - `git rm --cached` (untrack a file but keep it): use `mcp__git__rm` with `cached: true` when a git MCP server bound to the repository is connected. Otherwise stop and report the block verbatim as [the hook is too strict](claude-hooks.instructions.md#hook-too-strict); never run plain `rm`, which deletes the file you meant to keep.
+  - A dry run (`-n`, `--dry-run`): needs no replacement; do not run one.
+  - An argument the hook cannot resolve (`$VAR`, `$(...)`, an escaped `$'...'` or an unquoted brace expansion): work out which form the command was (deleting or moving the file, or `--cached`) and follow that form's route, never assuming the plain `rm`/`mv` route.
 
 ## Destructive Commands (MANDATORY)
 
