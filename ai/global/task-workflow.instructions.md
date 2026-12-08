@@ -219,7 +219,7 @@ Whenever an instruction file is added or updated, re-evaluate all open branches 
 
 ## Issue Tracking
 
-- Only update issues if `cfwf` is installed and authenticated (`cfwf auth status`); otherwise read code and git log for state.
+- Only update issues if `cfwf` is installed and authenticated (`cfwf auth status`); otherwise read code and the git log for state (`mcp__git__log` when the git MCP server is connected; see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)).
 - Each sub-issue must list files with status: `[ ] Not started` / `[~] In progress` / `[x] Done`; update after each commit+push. The markers are plain ASCII so the update can be posted through Bash; see [Comment and Body Text](github-cli.instructions.md#comment-and-body-text-mandatory-heredoc-never-n).
 - The top-level issue tracks only handler/app-level status (which sub-issues are open or closed by merged PRs, branches merged).
 - Update the sub-issue after each significant commit+push; update the top-level issue when overall status changes.
@@ -266,7 +266,7 @@ A long command runs with `run_in_background: true`. The role then waits for the 
 
 ### Rules for waiting
 
-- **P1.** **Prefer foreground for quick, bounded commands** (`git status`, a single `grep`, `ls`, and similar). **Always background project build/test/commit tooling instead** (`git commit`/`pre-commit`/`pre-commit-check`, `npm test`, `npm ci`, `npm install`, `bun test`), regardless of how fast a specific run is expected to be; see [Never Truncate Test/Commit Commands](#never-truncate-testcommit-commands-mandatory) below for why and how, and run only one at a time ([One Long-Running Command at a Time](#one-long-running-command)). Use `run_in_background: true` for any other command that genuinely takes many minutes (e.g. a full integration-test run) and you have independent work to do while waiting.
+- **P1.** **Prefer foreground for quick, bounded commands** (`git status`, a single `grep`, `ls`, and similar; read-only git goes through the git MCP tools when connected, per [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)). **Always background project build/test/commit tooling instead** (`git commit`/`pre-commit`/`pre-commit-check`, `npm test`, `npm ci`, `npm install`, `bun test`), regardless of how fast a specific run is expected to be; see [Never Truncate Test/Commit Commands](#never-truncate-testcommit-commands-mandatory) below for why and how, and run only one at a time ([One Long-Running Command at a Time](#one-long-running-command)). Use `run_in_background: true` for any other command that genuinely takes many minutes (e.g. a full integration-test run) and you have independent work to do while waiting.
 
 - **P2.** <a id="poll-loop-deadline"></a>**Time-box every background command to 30 minutes.** Nothing in the harness bounds how long a command runs, so the main session enforces the deadline: when it starts a long command itself, or launches a role that will, it schedules a wake-up (`ScheduleWakeup`) for 30 minutes later. `ScheduleWakeup` is not available inside sub-agents, so a sub-agent never enforces the deadline itself. If the command, or the role, has not finished when the wake-up fires, the main session reports the overrun:
 
