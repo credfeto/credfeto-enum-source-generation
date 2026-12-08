@@ -8,7 +8,7 @@ Load this file when about to commit or acting as the Committer agent. See [git.i
 
 If a hook, formatter, commit message validation, linting or formatting rule, or ignore file fails a commit, stop and report the failure.
 
-- **Never create an empty commit.** Verify `git -C <dir> diff --cached --name-only` lists at least one file before running `git commit`.
+- **Never create an empty commit.** Verify the staged diff lists at least one file before running `git commit`: `mcp__git__diff` with `base: staged` when the git MCP server is connected, otherwise `git -C <dir> diff --cached --name-only` (see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)).
 - Never amend an existing commit; always create a new one.
   - **Exception:** for a commit that has not yet been pushed to `origin`, the commit message may be amended (e.g. to fix wording or apply [Commit Message Format](#commit-message-format)). The set of files in the commit and their content must never be changed by such an amend, only the message.
 - Never fold separate changes into one commit (by amend or otherwise) and never squash; see [No Squashing](git-rebasing.instructions.md#no-squashing-mandatory).
