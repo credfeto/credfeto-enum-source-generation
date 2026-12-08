@@ -6,7 +6,7 @@
 
 If already on the correct, existing work branch for this task (i.e. resuming work rather than branching fresh from `main`), bring it up to date **before** running the [Pre-Work Baseline Check](git.instructions.md#pre-work-baseline-check-mandatory-before-starting-any-work), as three distinct, ordered steps:
 
-- **P1.** **Fetch**: `git -C <repodir> fetch origin main`; always fetch first, regardless of whether a rebase turns out to be needed.
+- **P1.** **Fetch**: `mcp__git__fetch` when the git MCP server is connected, otherwise `git -C <repodir> fetch origin main` (see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)); always fetch first, regardless of whether a rebase turns out to be needed.
 - **P2.** **Check**: `git -C <repodir> rev-list --count HEAD..origin/main`; a non-zero count means `origin/main` has advanced and a rebase is needed.
 - **P3.** **Rebase**: only if P2 found new commits, rebase onto `origin/main` now, following [Resolving Version Conflicts When Merging or Rebasing](#resolving-version-conflicts-when-merging-or-rebasing) below and, when the branch has already been pushed, [Force-Pushing a Rebased Branch](#force-pushing-a-rebased-branch-mandatory), then run the [After Every Rebase](#after-every-rebase-mandatory) check.
 
@@ -36,7 +36,7 @@ A rebase pulls in unknown content from `origin/main` (other people's commits, pl
 Rebasing a pushed branch rewrites its history, so pushing it needs a force-push. That is allowed only for a pure rebase that passes every check below, because a force-push to a shared branch, or over commits someone else pushed, destroys their work. This applies to every role that rebases a pushed branch, including the [Rebase Agent](agent-roles.instructions.md#rebase-agent).
 
 - **P1.** Before rebasing, refuse `main`, `master`, `develop`, `release/*` and any other shared branch: only a personal feature or topic branch may be rebased and force-pushed.
-- **P2.** Before rebasing, fetch the branch (`git -C <repodir> fetch origin <branch>`) and confirm that local HEAD equals remote HEAD: `git -C <repodir> rev-parse refs/heads/<branch>` must print the same SHA as `git -C <repodir> rev-parse refs/remotes/origin/<branch>`, because a difference means the local branch is not what was pushed, so the force-push would not be a pure rebase of the remote branch and could drop commits pushed from elsewhere.
+- **P2.** Before rebasing, fetch the branch (`mcp__git__fetch` when the git MCP server is connected, otherwise `git -C <repodir> fetch origin <branch>`; see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)) and confirm that local HEAD equals remote HEAD: `git -C <repodir> rev-parse refs/heads/<branch>` must print the same SHA as `git -C <repodir> rev-parse refs/remotes/origin/<branch>`, because a difference means the local branch is not what was pushed, so the force-push would not be a pure rebase of the remote branch and could drop commits pushed from elsewhere.
 - **P3.** Push with `git -C <repodir> push --force-with-lease origin <branch>` only. Never use plain `--force` (or `-f`), because only the lease refuses to overwrite commits pushed since the fetch.
 - **P4.** If any check above fails, or the push is rejected, stop and ask the human, quoting the output verbatim as [Command Failure Reporting](git.instructions.md#command-failure-reporting-mandatory) requires. Do not retry the push and do not fall back to plain `--force`.
 
