@@ -100,6 +100,25 @@ For full proxy behaviour, see [github-cli.instructions.md](github-cli.instructio
 - `git -C` runs the command in the specified directory without changing the shell's working directory, using a single invocation and avoiding leaving the shell in the wrong directory for subsequent commands.
 - In Claude Code the `cd` form also triggers an unnecessary permission prompt for the directory change itself.
 - This applies to all git subcommands: `git -C /path status`, `git -C /path add`, `git -C /path commit`, etc.
+- For the read-only operations listed in [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available), use the git MCP tools instead when the server is connected; `git -C <dir>` is their fallback.
+
+## Read-Only Git via the git MCP (MANDATORY when available)
+
+When the `git` MCP server is connected, run these read-only operations through its tools rather than the `git` command line. The tools work on the repository the server was started in, take structured input that is checked before git runs, and need no shell quoting or `-C <dir>`. They still run git against the real `github.com` remote, so they are not a route through the GitHub API.
+
+<!-- Sort order: the order an agent usually needs them in a session -->
+
+| Operation | git MCP tool | Replaces |
+| --- | --- | --- |
+| Branch, upstream ahead/behind, changed and untracked files, rebase or merge in progress | `mcp__git__status` | `git -C <dir> status` |
+| Diff summary plus the path of a full patch file: `base: main` for the branch since it left `origin/main`, `staged`, `unstaged`, `head`, or `ref` with a `ref` | `mcp__git__diff` | `git -C <dir> diff origin/main...HEAD`, `git -C <dir> diff --cached`, `git -C <dir> diff` |
+| Recent commits from a ref, optionally only those not on `main`, touching a path, or with signature status | `mcp__git__log` | `git -C <dir> log` |
+| Fetch every branch of `origin`, pruning remote-tracking refs that are gone | `mcp__git__fetch` | `git -C <dir> fetch origin`, `git -C <dir> fetch origin <branch>` |
+
+- **P1.** Use the tool whenever the server is connected. If it is listed but deferred, load it by name through tool search, then call it.
+- **P2.** Fall back to `git -C <dir> <command>` only when the server is not connected in this session, or the operation needs an option the tool does not offer (for example `git -C <dir> fetch --all --prune` in [Deleting Local Branches](#deleting-local-branches), which needs every remote, and `git -C <dir> fetch origin pull/<number>/head` in [Reviewing a PR Locally](#reviewing-a-pr-locally), which needs a ref outside `origin`'s branches and the `FETCH_HEAD` it leaves). Say so in your report when you fall back because the server is not connected: a configured server that failed to connect is a fault to fix.
+- **P3.** `mcp__git__fetch` has no ref parameter and always fetches every branch of `origin`, so it satisfies every rule that asks for `git -C <dir> fetch origin <branch>` (including `main`); it updates `origin/main` and `origin/<branch>` together. It does not fetch other refs such as `pull/<number>/head`.
+- **P4.** This covers read-only operations only. Every operation that changes the repository (stage, commit, push, rebase, `git switch`, `git restore`) keeps the rules written for it in this file and in [git-commits.instructions.md](git-commits.instructions.md) and [git-rebasing.instructions.md](git-rebasing.instructions.md).
 
 ## File Names and Git File Lists (MANDATORY)
 
@@ -112,12 +131,14 @@ For full proxy behaviour, see [github-cli.instructions.md](github-cli.instructio
 
 Before any command that can discard uncommitted work (`git reset --hard`, `git checkout`/`restore` over tracked files, `git clean`), run `git status` first. If it shows uncommitted changes you did not just create and intend to discard, stash them (`git -C <dir> stash -u`, `-u` to include untracked files) or commit them before proceeding. Running the destructive command directly on the assumption the tree is clean, without checking, silently discards any uncommitted work that is there; the check costs one command and is never skippable "because it should be clean".
 
+Run that status check with `mcp__git__status` when the git MCP server is connected; see [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available).
+
 ## Reviewing a PR Locally
 
-Check a PR out with git, because commit, push and fetch always go through the `git` CLI against the real `github.com` remote (see [GitHub API Proxy](github-cli.instructions.md#github-api-proxy-mandatory)). Run each step as its own command:
+Check a PR out with git, because commit, push and fetch always go through git (the `git` CLI, or the git MCP tools for a fetch) against the real `github.com` remote (see [GitHub API Proxy](github-cli.instructions.md#github-api-proxy-mandatory)). Run each step as its own command:
 
 - For a review that makes no commits: `git -C <dir> fetch origin pull/<number>/head`, then `git -C <dir> switch --detach FETCH_HEAD`, run back to back so that no other fetch rewrites `FETCH_HEAD` in between. This checks out the PR head with no local branch, so nothing is left to delete, and it works for a fork PR too. When the review is done, switch back to the branch being worked on (`git -C <dir> switch <branch>`), so that later commits are not made on a detached HEAD.
-- To add commits to a same-repository PR: `git -C <dir> fetch origin <headRefName>`, then `git -C <dir> switch <headRefName>`, using the head branch name shown on the PR, then `git -C <dir> merge --ff-only origin/<headRefName>`. The merge is needed because a local branch that already exists can be behind the PR's current head; if it cannot fast-forward, stop and report it. Never create a separate review branch, because the head branch already exists and a copy only leaves a branch that later needs cleaning up.
+- To add commits to a same-repository PR: fetch the head branch (`mcp__git__fetch` when the git MCP server is connected, otherwise `git -C <dir> fetch origin <headRefName>`; see [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available)), then `git -C <dir> switch <headRefName>`, using the head branch name shown on the PR, then `git -C <dir> merge --ff-only origin/<headRefName>`. The merge is needed because a local branch that already exists can be behind the PR's current head; if it cannot fast-forward, stop and report it. Never create a separate review branch, because the head branch already exists and a copy only leaves a branch that later needs cleaning up.
 
 A fork PR's commits live on the fork, so it can be reviewed detached but commits cannot be pushed to it through `origin`.
 
@@ -150,7 +171,7 @@ Then delete it with `git -C <dir> branch -d <branch>`; never use `-D`. `-d` chec
   ```
 
   - No match: branch fresh from `main` as normal.
-  - Match found: fetch it and compare against `main`:
+  - Match found: fetch it (`mcp__git__fetch` when the git MCP server is connected, per [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available)) and compare against `main`:
 
     ```bash
     git -C <dir> fetch origin <branch>
