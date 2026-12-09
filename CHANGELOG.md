@@ -13,6 +13,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 ### Added
 ### Fixed
 ### Changed
+- Dependencies - Updated Microsoft.VisualStudio.Threading.Analyzers to 18.13.4
 ### Deprecated
 ### Removed
 ### Deployment Changes
