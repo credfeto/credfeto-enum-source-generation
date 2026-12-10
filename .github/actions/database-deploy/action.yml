@@ -16,6 +16,12 @@ inputs:
     description: "Password for SQL_USER"
     required: true
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-microsoft-sqlpackage-version:
+    description: "Version of the microsoft.sqlpackage dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -49,7 +55,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "microsoft.sqlpackage"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-microsoft-sqlpackage-version}}"
 
 # yamllint disable rule:line-length
     - name: "Dotnet: Deploy/Live Server"
