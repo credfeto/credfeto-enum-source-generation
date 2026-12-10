@@ -127,6 +127,7 @@ jobs:
           nuget-additional-restore-feed-release: "${{vars.NUGET_ADDITIONAL_RESTORE_FEED_RELEASE}}"
           nuget-additional-restore-feed-prerelease-cache: "${{env.PRERELEASE_BAGET_CACHE}}"
           nuget-additional-restore-feed-prerelease: "${{vars.NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE}}"
+          dotnet-tool-funfair-buildversion-version: "${{vars.DOTNET_TOOL_FUNFAIR_BUILDVERSION_VERSION}}"
 
       - name: "Get Unique Build Number"
         uses: ./.github/actions/build-version
@@ -319,7 +320,6 @@ jobs:
             || env.IS_DEPENDABOT == 'true'
             && format('0.0.0-dependabot.{0}', github.run_number)
             || needs.allocate-build-number.outputs.build-version}}
-          npm-production-packager-version: "${{vars.PRODUCTION_PACKAGER_VERSION}}"
           npm-content-package-wallet-password: "${{env.NO_PUBLISH != 'true' && secrets.CONTENT_PACKAGE_WALLET_PASSWORD || ''}}"
           npm-package-store-signing-wallet: "${{env.NO_PUBLISH != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET || ''}}"
           npm-package-store-signing-wallet-password: "${{env.NO_PUBLISH != 'true' && secrets.PACKAGE_STORE_SIGNING_WALLET_PASSWORD || ''}}"
@@ -364,6 +364,15 @@ jobs:
           sql-db: "${{vars.SQL_DB}}"
           sql-user: "${{vars.SQL_USER}}"
           sql-password: "${{env.NO_PUBLISH != 'true' && secrets.SQL_PASSWORD || ''}}"
+          dotnet-tool-credfeto-changelog-cmd-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
+          dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version: "${{vars.DOTNET_TOOL_CREDFETO_DOTNET_CODE_ANALYSIS_OVERRIDES_CMD_VERSION}}"
+          dotnet-tool-funfair-buildcheck-version: "${{vars.DOTNET_TOOL_FUNFAIR_BUILDCHECK_VERSION}}"
+          dotnet-tool-funfair-buildversion-version: "${{vars.DOTNET_TOOL_FUNFAIR_BUILDVERSION_VERSION}}"
+          dotnet-tool-funfair-content-packager-cmd-version: "${{vars.DOTNET_TOOL_FUNFAIR_CONTENT_PACKAGER_CMD_VERSION}}"
+          dotnet-tool-funfair-content-packagesigner-cmd-version: "${{vars.DOTNET_TOOL_FUNFAIR_CONTENT_PACKAGESIGNER_CMD_VERSION}}"
+          dotnet-tool-microsoft-sqlpackage-version: "${{vars.DOTNET_TOOL_MICROSOFT_SQLPACKAGE_VERSION}}"
+          dotnet-tool-sleet-version: "${{vars.DOTNET_TOOL_SLEET_VERSION}}"
+          dotnet-tool-tsqllint-version: "${{vars.DOTNET_TOOL_TSQLLINT_VERSION}}"
           create-release: false
 
       - name: "Build Version"
