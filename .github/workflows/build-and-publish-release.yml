@@ -32,7 +32,7 @@ jobs:
       || 'ubuntu-latest'}}
 
     concurrency:
-      group: "${{github.repository}}-build-number"
+      group: "${{github.repository}}-build-number-${{github.ref}}"
       cancel-in-progress: false
 
     outputs:
