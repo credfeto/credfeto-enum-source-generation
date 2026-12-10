@@ -17,7 +17,7 @@ concurrency:
 
 # Pull requests from forks are never passed a secret, even where the repository sends secrets to fork
 # pull request workflows, and should not run on self-hosted runners, so they run every check on
-# GitHub-hosted runners with the read-only github.token in place of SOURCE_PUSH_TOKEN.
+# GitHub-hosted runners with the read-only github.token (lint-code is the only job that uses SOURCE_PUSH_TOKEN).
 # The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
 # which every other job reuses as *check-runner.
 # The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
@@ -201,18 +201,11 @@ jobs:
         id: visibility
         uses: ./.github/actions/check-repo-visibility
 
-      - name: "Check Required Secrets"
-        if: steps.visibility.outputs.is-template != 'true' && env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret
-        with:
-          secret-name: "SOURCE_PUSH_TOKEN"
-          secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
-
       - name: "Install dotnet"
         if: steps.visibility.outputs.is-template != 'true'
         uses: ./.github/actions/dotnet-install
         with:
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
           nuget-public-restore-feed: "${{vars.NUGET_PUBLIC_RESTORE_FEED || 'https://api.nuget.org/v3/index.json'}}"
           nuget-additional-restore-feed-release-cache: ""
@@ -269,18 +262,11 @@ jobs:
         id: visibility
         uses: ./.github/actions/check-repo-visibility
 
-      - name: "Check Required Secrets"
-        if: steps.visibility.outputs.is-template == 'true' && env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret
-        with:
-          secret-name: "SOURCE_PUSH_TOKEN"
-          secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
-
       - name: "Install dotnet"
         if: steps.visibility.outputs.is-template == 'true'
         uses: ./.github/actions/dotnet-install
         with:
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
           nuget-public-restore-feed: "${{vars.NUGET_PUBLIC_RESTORE_FEED || 'https://api.nuget.org/v3/index.json'}}"
           nuget-additional-restore-feed-release-cache: ""
@@ -358,17 +344,10 @@ jobs:
           clean: true
           fetch-depth: 1
 
-      - name: "Check Required Secrets"
-        if: env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret
-        with:
-          secret-name: "SOURCE_PUSH_TOKEN"
-          secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
-
       - name: "Install dotnet"
         uses: ./.github/actions/dotnet-install
         with:
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
           nuget-public-restore-feed: "${{vars.NUGET_PUBLIC_RESTORE_FEED || 'https://api.nuget.org/v3/index.json'}}"
           nuget-additional-restore-feed-release-cache: ""
@@ -780,17 +759,10 @@ jobs:
           clean: true
           fetch-depth: 1
 
-      - name: "Check Required Secrets"
-        if: env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret
-        with:
-          secret-name: "SOURCE_PUSH_TOKEN"
-          secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
-
       - name: "Install dotnet"
         uses: ./.github/actions/dotnet-install
         with:
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
           nuget-public-restore-feed: "${{vars.NUGET_PUBLIC_RESTORE_FEED || 'https://api.nuget.org/v3/index.json'}}"
           nuget-additional-restore-feed-release-cache: ""
