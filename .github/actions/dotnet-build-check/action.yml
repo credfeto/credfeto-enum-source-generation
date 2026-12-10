@@ -8,6 +8,12 @@ inputs:
     description: "Whether pre-release NuGet packages are allowed"
     required: true
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-funfair-buildcheck-version:
+    description: "Version of the FunFair.BuildCheck dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -15,7 +21,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "FunFair.BuildCheck"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-funfair-buildcheck-version}}"
 
     - name: "Dotnet: Find Solution"
       id: find_solution
