@@ -7,7 +7,7 @@ inputs:
     description: "Tool to install"
     required: true
   tool-version:
-    description: "Tool version to install"
+    description: "Tool version to install, with surrounding whitespace ignored; empty or 'latest' (any case) installs the latest version"
     required: false
     default: "latest"
 
@@ -18,12 +18,18 @@ runs:
       shell: bash
       working-directory: "${{github.workspace}}"
       run: |
+        VERSION="${TOOL_VERSION#"${TOOL_VERSION%%[![:space:]]*}"}"
+        VERSION="${VERSION%"${VERSION##*[![:space:]]}"}"
         VERSION_ARGS=()
-        [ -n "$TOOL_VERSION" ] && [ "$TOOL_VERSION" != 'latest' ] && VERSION_ARGS=(--version "$TOOL_VERSION")
+        REQUESTED_VERSION='latest'
+        if [ -n "$VERSION" ] && [ "${VERSION,,}" != 'latest' ]; then
+          VERSION_ARGS=(--version "$VERSION")
+          REQUESTED_VERSION="$VERSION"
+        fi
         attempts=5
         r=$attempts
         while ! dotnet tool install --local "$TOOL_NAME" "${VERSION_ARGS[@]}" --create-manifest-if-needed --ignore-failed-sources --verbosity diag; do
-          ((--r)) || { echo "::error::❌ Dotnet tool install failed after ${attempts} attempts"; exit 1; }
+          ((--r)) || { echo "::error::❌ Dotnet tool install of ${TOOL_NAME} (version ${REQUESTED_VERSION}) failed after ${attempts} attempts"; exit 1; }
           sleep 30
         done
       env:
