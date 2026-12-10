@@ -71,7 +71,7 @@ For the HEREDOC rule for any body that contains or may contain newlines, see [gi
 
 ## GitHub Issues
 
-- If `cfwf` is available and authenticated (`cfwf auth status`), use it to manage issues for every piece of work.
+- If the `cfwf` MCP server is connected and authenticated (`mcp__cfwf__auth_status` succeeds), use its tools to manage issues for every piece of work.
 - Before starting, either find a **100% matching** existing issue (confirm with user before linking) or create a new one with the original prompt and a clear description.
 - The search itself is a normal, automatic part of this workflow: do not ask permission before running it. Any question is about what a match means once found (confirming a candidate before linking, as required above), never about whether to run the search itself.
 - For complex or multi-component tasks, see [task-workflow.instructions.md](task-workflow.instructions.md).
@@ -224,14 +224,14 @@ Then delete it with `git -C <dir> branch -d <branch>`; never use `-D`. `-d` chec
 
 When any git command fails (push, rebase, fetch, etc.), you **must** quote the exact stdout and stderr output verbatim in any issue or PR comment before posting any explanation or diagnosis. Never substitute a narrative about why a command might have failed for the actual error output.
 
-Run the failing command as its own call, then paste its output, unchanged, into the comment body as a separate call. Quote the heredoc delimiter (`'COMMENT'`) so the shell does not expand `$` or backticks that appear in the pasted output:
+Run the failing command as its own call, then paste its output, unchanged, into the comment body of a separate `mcp__cfwf__comment_add` call:
 
-```bash
-cfwf comment add --repo OWNER/REPO --pr NUMBER --body-file - <<'COMMENT'
-git push failed with:
+```text
+mcp__cfwf__comment_add  repo: OWNER/REPO  pr: NUMBER
+  body:
+  git push failed with:
 
-<exact stdout and stderr of the failed command>
-COMMENT
+  <exact stdout and stderr of the failed command>
 ```
 
 This rule exists because AI-generated diagnoses of command failures are frequently wrong. The verbatim output is always correct; the explanation is not.
@@ -257,7 +257,7 @@ See [git-commits.instructions.md](git-commits.instructions.md); load when about 
 
 After any push, if the remote reports vulnerabilities:
 
-- Check for open Dependabot PRs covering them (`cfwf pr list --repo <owner/repo> --label dependencies`, which lists only the open PRs carrying the `dependencies` label), and for the advisories themselves (`cfwf repo advisories --repo <owner/repo>`).
+- Check for open Dependabot PRs covering them (`mcp__cfwf__pr_list` with `repo` and `labels` `["dependencies"]`, which lists only the open PRs carrying the `dependencies` label), and for the advisories themselves (`mcp__cfwf__repo_advisories` with `repo`).
 - If none exist, visit the repo's Dependabot page and for any manually fixable advisory create a GitHub issue labelled `Security` and `AI-Work`, naming the package, severity, and fix steps.
 
 ## Pre-Commit Hook Known Incompatibilities
