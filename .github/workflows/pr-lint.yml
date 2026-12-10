@@ -218,7 +218,7 @@ jobs:
         uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
-          tool-version: "latest"
+          tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Changelog"
         if: steps.visibility.outputs.is-template != 'true'
@@ -279,7 +279,7 @@ jobs:
         uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
-          tool-version: "latest"
+          tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Unreleased is headings only"
         if: steps.visibility.outputs.is-template == 'true'
@@ -359,7 +359,7 @@ jobs:
         uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
-          tool-version: "latest"
+          tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Unreleased has no placeholders"
         shell: bash
@@ -774,7 +774,7 @@ jobs:
         uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
-          tool-version: "latest"
+          tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Changelog"
         uses: ./.github/actions/dotnet-tool-run
