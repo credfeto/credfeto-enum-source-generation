@@ -173,14 +173,15 @@ the session ends:
 
 - **P1.** Find the tracking issue in `credfeto/credfeto-orchestrator` by its title,
   `hook(reject-obfuscated-commands): Track requests to extend the command-allowlist`, with
-  `cfwf issue search --repo credfeto/credfeto-orchestrator --text "Track requests to extend the command-allowlist" --state open`,
+  `mcp__cfwf__issue_search` with `repo` `credfeto/credfeto-orchestrator`, `text`
+  `Track requests to extend the command-allowlist` and `state` `open`,
   never by a remembered issue number. Then check whether its comments already list the same
   command, or an allow rule that would cover it, reading them with
-  `cfwf issue comments --repo credfeto/credfeto-orchestrator --issue <number found by title>`. If
-  either read fails, go straight to P2; a duplicate request is harmless.
+  `mcp__cfwf__issue_comments` with `repo` `credfeto/credfeto-orchestrator` and `issue` set to the
+  number found by title. If either read fails, go straight to P2; a duplicate request is harmless.
 - **P2.** Otherwise, comment on that issue
-  (`cfwf comment add --repo credfeto/credfeto-orchestrator --issue <number found by title> --body-file <file|->`)
-  with the exact denied command, why the task needs it, and the repository the session is working in, building the body as
+  (`mcp__cfwf__comment_add` with `repo` `credfeto/credfeto-orchestrator`, `issue` set to the number
+  found by title, and `body`) with the exact denied command, why the task needs it, and the repository the session is working in, building the body as
   [Comment and Body Text](github-cli.instructions.md#comment-and-body-text-mandatory-heredoc-never-n)
   requires.
 - **P3.** Continue with the rest of the task. The request is for the owner to act on later; it
@@ -205,8 +206,8 @@ refuses both before the command runs:
   `read` is not on `command-allowlist` either.
 
 Instead, write one flat command per call: name the paths directly, or pass the whole list in one
-call (for example `shellcheck a.sh b.sh`, or
-`cfwf pr view --repo <owner/repo> --pr <n> --field state --field labels`).
+call (for example `shellcheck a.sh b.sh`), or use a tool that takes the whole list (for example
+`mcp__cfwf__pr_view` with `fields` `["state", "labels"]`).
 
 Committed scripts and workflow steps do not pass through these hooks, so a fixed per-file command
 there may still use `xargs -0r`; see
