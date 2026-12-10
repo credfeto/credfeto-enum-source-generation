@@ -1,6 +1,7 @@
---- # Tests how the dotnet-tool-run action splits tool-arguments, using a stub dotnet that records its arguments
+--- # Tests how the dotnet-tool action passes tool-version and how the dotnet-tool-run action splits tool-arguments,
+# using a stub dotnet that records its arguments
 # Maintain in repo: funfair-server-template
-name: "Repo: Test dotnet-tool-run action"
+name: "Repo: Test dotnet-tool and dotnet-tool-run actions"
 on:
   pull_request:
     branches:
@@ -8,6 +9,7 @@ on:
     # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/actions/dotnet-tool-run/**"
+      - ".github/actions/dotnet-tool/**"
       - ".github/workflows/test-dotnet-tool-run-action.yml"
   workflow_dispatch:
 
@@ -88,8 +90,9 @@ jobs:
           clean: true
           fetch-depth: 1
 
-      # The stub stands in for dotnet so the test needs no SDK or installed tool: each call appends its
-      # arguments, one bracketed per line, followed by a separator line.
+      # The stub stands in for dotnet so the test needs no SDK, tool feed or installed tool: each call appends
+      # its arguments, one bracketed per line, followed by a separator line, and succeeds so the dotnet-tool
+      # action's retry loop never waits.
       - name: "Install stub dotnet"
         shell: bash
         run: |
@@ -103,6 +106,53 @@ jobs:
           chmod +x "$STUB_DIR/dotnet"
           : > "$RUNNER_TEMP/dotnet-calls.txt"
           echo "$STUB_DIR" >> "$GITHUB_PATH"
+
+      - name: "Omitted version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.Omitted"
+
+      - name: "Empty version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.Empty"
+          tool-version: ""
+
+      - name: "Whitespace-only version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.Blank"
+          tool-version: "  "
+
+      - name: "Latest version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.Latest"
+          tool-version: "latest"
+
+      - name: "Upper-case latest version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.LatestUpper"
+          tool-version: "LATEST"
+
+      - name: "Whitespace-padded mixed-case latest version installs the latest"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.LatestPadded"
+          tool-version: " Latest "
+
+      - name: "Pinned version installs that version"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.Pinned"
+          tool-version: "1.2.3"
+
+      - name: "Whitespace-padded pinned version installs the trimmed version"
+        uses: ./.github/actions/dotnet-tool
+        with:
+          tool-name: "Example.PinnedPadded"
+          tool-version: " 1.2.3 "
 
       - name: "Multi-line arguments are passed one per line"
         uses: ./.github/actions/dotnet-tool-run
@@ -167,6 +217,22 @@ jobs:
 
           EXPECTED="$RUNNER_TEMP/dotnet-calls-expected.txt"
           printf '%s\n' \
+            '[tool]' '[install]' '[--local]' '[Example.Omitted]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.Empty]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.Blank]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.Latest]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.LatestUpper]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.LatestPadded]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.Pinned]' '[--version]' '[1.2.3]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
+            '[tool]' '[install]' '[--local]' '[Example.PinnedPadded]' '[--version]' '[1.2.3]' \
+            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
             '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[-f]' '[CHANGELOG.md]' '[--lint]' '---' \
             '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[--lint]' '---' \
             '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[db folder]' '---' \
