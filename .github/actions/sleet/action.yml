@@ -10,6 +10,12 @@ inputs:
     description: "Sleet feed to push packages to"
     required: false
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-sleet-version:
+    description: "Version of the sleet dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -19,7 +25,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "sleet"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-sleet-version}}"
 
     - name: "Mark Sleet package management tool installed"
       shell: bash
