@@ -42,10 +42,10 @@ A step referring to a **sibling step within its own list** (e.g. "return to P2",
 
 ## Assignment
 
-- Assign yourself to the issue before starting work: `cfwf issue edit --repo <owner/repo> --issue <number> --assign-self`.  Do not assign it to yourself if you are ONLY raising the issue!
+- Assign yourself to the issue before starting work: `mcp__cfwf__issue_edit` with `repo`, `issue` and `assignSelf` `true`.  Do not assign it to yourself if you are ONLY raising the issue!
 - Only work on unassigned issues or issues already assigned to you.
-- Create an issue raised for later work (one you are not starting in this session, such as a follow-up, a matching issue in another repo, or a security bug filed from a review) with no assignee, and assign it only when work on it starts. `--assign-self` assigns whichever account `cfwf` is logged in as, often the owner's, and the rule above then stops any other agent or person picking it up.
-- Assign yourself to a PR you created or have committed to: `cfwf pr edit --repo <owner/repo> --pr <number> --assign-self`. Do not try it on a PR with no commit of yours (someone else's PR): `cfwf` refuses it, and that refusal is expected and needs no comment.
+- Create an issue raised for later work (one you are not starting in this session, such as a follow-up, a matching issue in another repo, or a security bug filed from a review) with no assignee, and assign it only when work on it starts. `assignSelf` assigns whichever account `cfwf` is logged in as, often the owner's, and the rule above then stops any other agent or person picking it up.
+- Assign yourself to a PR you created or have committed to: `mcp__cfwf__pr_edit` with `repo`, `pr` and `assignSelf` `true`. Do not try it on a PR with no commit of yours (someone else's PR): the tool refuses it, and that refusal is expected and needs no comment.
 - Never assign yourself to a dependency-update PR (branch `depends/…` or `dependabot/…`), and never change its assignees, even when it carries your commit. A maintainer adopts it by being its assignee, which already makes it yours to work; changing the assignees drops it from the work queue.
 
 ## GitHub Issue and PR Labels
@@ -74,7 +74,7 @@ When selecting the next issue to work on, prefer issues with higher-priority lab
 
 Every issue raised, in any repository and via any flow (deliverable issues, ad-hoc intake tracking issues, AI-initiated issues, sub-issues), must be added to the "Workflow" GitHub project linked to that repository, immediately after creation.
 
-Add the issue with the `cfwf` command in [github-cli.instructions.md](github-cli.instructions.md#adding-an-issue-to-the-workflow-project).
+Add the issue with the `cfwf` tool in [github-cli.instructions.md](github-cli.instructions.md#adding-an-issue-to-the-workflow-project).
 
 ## GitHub Issue Creation (MANDATORY)
 
@@ -121,7 +121,7 @@ This is distinct from [PR Title, Body, and Label Sync](#pr-title-body-and-label-
 
 Before asking the human a question, or reporting that something is waiting on them (an approval, a review, a merge, a manual step), gather the answer yourself from what a command can show, because a question a command could have answered costs the human time and a stale report misleads them:
 
-- Live GitHub state, read with the `cfwf` MCP tools or `cfwf`, as [Choosing a GitHub Tool](github-cli.instructions.md#choosing-a-github-tool-mandatory) describes. For a PR, read it in one call first with `cfwf pr status --repo <owner/repo> --pr <number>`, which prints the board status, review decision, merge state, auto-merge, labels, check verdict, ready-at and comment counts together; use these single-purpose reads only for detail it does not print: the Workflow board status (`cfwf workflow-status --check --repo <owner/repo> (--pr <n> | --issue <n>)`), the review decision, merge state, auto-merge and labels (`cfwf pr view --repo <owner/repo> --pr <number> --field review-decision --field merge-state --field auto-merge --field labels`), the comments, reviews and review threads (`cfwf pr comments --repo <owner/repo> --pr <number>`), the required checks read as [CI Checks](agent-roles.instructions.md#ci-checks-mandatory) describes, the Actions runs (`cfwf run list --repo <owner/repo> --branch <name>`), and when the PR was last marked ready (`cfwf pr ready-at --repo <owner/repo> --pr <number>`).
+- Live GitHub state, read with the `cfwf` MCP tools, as [Choosing a GitHub Tool](github-cli.instructions.md#choosing-a-github-tool-mandatory) describes. For a PR, read it in one call first with `mcp__cfwf__pr_status` (`repo`, `pr`), which returns the board status, review decision, merge state, auto-merge, labels, check verdict, ready-at and comment counts together; use these single-purpose reads only for detail it does not return: the Workflow board status (`cfwf workflow-status --check --repo <owner/repo> (--pr <n> | --issue <n>)`), the review decision, merge state, auto-merge and labels (`mcp__cfwf__pr_view` with `repo`, `pr` and `fields` `["review-decision", "merge-state", "auto-merge", "labels"]`), the comments, reviews and review threads (`mcp__cfwf__pr_comments` with `repo` and `pr`), the required checks read as [CI Checks](agent-roles.instructions.md#ci-checks-mandatory) describes, the Actions runs (`mcp__cfwf__run_list` with `repo` and `branch`), and when the PR was last marked ready (`mcp__cfwf__pr_ready_at` with `repo` and `pr`).
 - The repository itself and the instruction files.
 
 Read state that can change (the review decision, the merge state, auto-merge and check states) immediately before reporting it, without polling, and never present an earlier read as current, because any of these can change while other work runs. Read check states as [CI Checks](agent-roles.instructions.md#ci-checks-mandatory) requires, where an all-passed result is accepted only if it is still true on the next check after it was first seen, so a single all-passed sighting is never reported as passed. When no second sighting is available, report that sighting as seen once and not yet confirmed. This is not a check on your own write, which [GitHub State Lags Behind Writes](github-cli.instructions.md#github-state-lags-behind-writes-mandatory) covers.
@@ -143,8 +143,8 @@ This is stricter than an unresolved `Qn.` alone: an Open Question already blocks
 ## PR Lifecycle
 
 - Only one active branch or open PR **per user** per repository at a time; do not create another until the current one is merged and closed.
-- **Before blocking new work** because of an existing PR: always verify its current state with `cfwf pr view --repo <owner/repo> --pr <number> --field state --field merged-at`; never rely on conversation memory. A PR that was open earlier in the session may have since been merged.
-- When adding work to an open PR (review comments, missing coverage, CI fixes), take it back with `cfwf pr take-back` (auto-merge off, then draft), as [Code Fixer](agent-roles.instructions.md#code-fixer) describes, because otherwise GitHub could merge the new change as soon as its checks pass, before it is reviewed. Keep it in draft until the [AI Review Loop](agent-roles.instructions.md#pr-workflow-ai-review-loop) has reviewed every new commit: only its [Phase E](agent-roles.instructions.md#phase-e-mark-ready) marks the PR ready, because PR Submitter always leaves the PR as draft, and its single `cfwf pr hand-off` call takes the PR out of draft and enables auto-merge together, leaving GitHub to hold the merge until the required checks, including those that skipped while the PR was a draft, and the review pass.
+- **Before blocking new work** because of an existing PR: always verify its current state with `mcp__cfwf__pr_view` (`repo`, `pr`, `fields` `["state", "merged-at"]`); never rely on conversation memory. A PR that was open earlier in the session may have since been merged.
+- When adding work to an open PR (review comments, missing coverage, CI fixes), take it back with `mcp__cfwf__pr_take_back` (auto-merge off, then draft), as [Code Fixer](agent-roles.instructions.md#code-fixer) describes, because otherwise GitHub could merge the new change as soon as its checks pass, before it is reviewed. Keep it in draft until the [AI Review Loop](agent-roles.instructions.md#pr-workflow-ai-review-loop) has reviewed every new commit: only its [Phase E](agent-roles.instructions.md#phase-e-mark-ready) marks the PR ready, because PR Submitter always leaves the PR as draft, and its single `mcp__cfwf__pr_hand_off` call takes the PR out of draft and enables auto-merge together, leaving GitHub to hold the merge until the required checks, including those that skipped while the PR was a draft, and the review pass.
 
 ## Bot-Created PRs (MANDATORY, treat as your own)
 
@@ -152,8 +152,8 @@ github is configured to automatically create PRs from pushed branches. These PRs
 
 **Before starting any work in a repository:**
 
-- **P1.** Run `cfwf pr list --repo <owner/repo>`, which lists every open PR, whoever authored it.
-- **P2.** For any PR authored by `app/github-actions`, check the commit authors: `cfwf pr view --repo <owner/repo> --pr <n> --field commit-authors`.
+- **P1.** Call `mcp__cfwf__pr_list` with `repo`, which lists every open PR, whoever authored it.
+- **P2.** For any PR authored by `app/github-actions`, check the commit authors: `mcp__cfwf__pr_view` with `repo`, `pr` and `fields` `["commit-authors"]`.
 - **P3.** If **all commits** are from your account (you are the sole committer), **take ownership**: update the PR title and body to match the proper format (summary, `Closes #<n>`, test plan), add yourself as assignee, and treat it as your active PR for that repo.
 - **P4.** If commits are from multiple authors (e.g. you plus a human or Copilot), do **not** take over; leave the PR as-is and do not claim it as yours.
 - **P5.** Do **not** create a new branch or PR for the same issue; that would be duplicate work.
@@ -176,17 +176,17 @@ On every agent run, for every PR being interacted with:
 - **P2.** Ensure the **body** summarises all changes and includes `Closes #<n>` for each linked issue and each sub-issue the PR completes, if any; sub-issues are closed by merging, never by hand.
 - **P3.** Sync labels from all linked closing issues to the PR:
 
-  ```bash
-  cfwf pr sync-labels --repo <owner/repo> --pr <pr> [--assign-self]
+  ```text
+  mcp__cfwf__pr_sync_labels  repo: <owner/repo>  pr: <pr>  [assignSelf: true]
   ```
 
-  `cfwf pr sync-labels` adds the labels of every issue the PR closes to the PR, one label at a time, never removing one and never adding `Blocked` or `On Hold` (workflow-control labels are never synced from an issue to its PR). It prints each label it added, then `<url> synced`; exit 0 means synced, nothing to add included. A label the PR's repository does not have is skipped with a warning; mention it in your report. A non-zero exit is a failure to report, not "no labels": exit 1 can mean a closing issue could not be read after the others' labels were added. `--assign-self` also assigns the agent to the PR. `cfwf closing-issue-labels --repo <owner/repo> --pr <pr>` only prints the labels it would sync.
+  `mcp__cfwf__pr_sync_labels` adds the labels of every issue the PR closes to the PR, one label at a time, never removing one and never adding `Blocked` or `On Hold` (workflow-control labels are never synced from an issue to its PR). Its result names each label it added and says the PR is synced, nothing to add included. A label the PR's repository does not have is skipped with a warning; mention it in your report. An error is a failure to report, not "no labels": it can mean a closing issue could not be read after the others' labels were added. `assignSelf` also assigns the agent to the PR. `mcp__cfwf__closing_issue_labels` (`repo`, `pr`) only returns the labels it would sync.
 
 - **P4.** Never remove any label from a PR or issue; GitHub workflows add labels automatically and they must not be removed. Sole exceptions: `Blocked` on live-chat plan approval, see [Waiting for Approval in an Interactive Session](agent-roles.instructions.md#waiting-for-approval-in-an-interactive-session) P5, and `Blocked` on a PR question answered in live chat, see [Blocked Label](agent-roles.instructions.md#blocked-label-live-chat-pr-answer) P6.
 
 ## Label Management (MANDATORY)
 
-- Only ever add labels; never replace an item's whole label set, which destroys automatically-applied classification labels. Add labels with `cfwf label add --repo <owner/repo> (--issue <n> | --pr <n>) --label <name>`, which only ever adds; see [github-cli.instructions.md](github-cli.instructions.md#labels).
+- Only ever add labels; never replace an item's whole label set, which destroys automatically-applied classification labels. Add labels with `mcp__cfwf__label_add` (`repo`, `issue` or `pr`, `labels`), which only ever adds; see [github-cli.instructions.md](github-cli.instructions.md#labels).
 - Never remove labels from issues or PRs. GitHub workflows add classification labels automatically; removing them breaks automation. Sole exceptions: `Blocked` on live-chat plan approval, see [Waiting for Approval in an Interactive Session](agent-roles.instructions.md#waiting-for-approval-in-an-interactive-session) P5, and `Blocked` on a PR question answered in live chat, see [Blocked Label](agent-roles.instructions.md#blocked-label-live-chat-pr-answer) P6.
 
 ## Missing CLI Tools (MANDATORY)
@@ -219,7 +219,7 @@ Whenever an instruction file is added or updated, re-evaluate all open branches 
 
 ## Issue Tracking
 
-- Only update issues if `cfwf` is installed and authenticated (`cfwf auth status`); otherwise read code and the git log for state (`mcp__git__log` when the git MCP server is connected; see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)).
+- Only update issues if the `cfwf` MCP server is connected and authenticated (`mcp__cfwf__auth_status` succeeds); otherwise read code and the git log for state (`mcp__git__log` when the git MCP server is connected; see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)).
 - Each sub-issue must list files with status: `[ ] Not started` / `[~] In progress` / `[x] Done`; update after each commit+push. The markers are plain ASCII so the update can be posted through Bash; see [Comment and Body Text](github-cli.instructions.md#comment-and-body-text-mandatory-heredoc-never-n).
 - The top-level issue tracks only handler/app-level status (which sub-issues are open or closed by merged PRs, branches merged).
 - Update the sub-issue after each significant commit+push; update the top-level issue when overall status changes.
@@ -251,6 +251,7 @@ A long command runs with `run_in_background: true`. The role then waits for the 
 ### Finishing background work before handing back
 
 - **P1.** <a id="background-command-wait"></a>A role waits for the completion notification of each background command it started (a build, a test run, `pre-commit-check`, or a commit or push that runs hooks) and judges the command only by the exit code the notification reports: 0 is a pass and anything else is a failure. It never matches text the command prints, either to decide that the command has finished or that it succeeded, and never polls the command's output file for any text, including the harness's own `[exited with code N]` line, because test runners and hooks print whatever they like (`bats` prints TAP, for example), and waiting for a string the command never prints never ends. Reading the output once the notification has arrived, to find the cause of a failure, is fine.
+- **P1a.** <a id="cfwf-task-wait"></a>When a role must wait for a background Bash command without ending its turn (for example the main session of an unattended run, as P2 describes), it waits with one blocking call instead of a poll loop: `cfwf-task-wait --output <file> --timeout 570`, where `<file>` is the output file named in the Bash command's `run_in_background` result, run in the foreground with the Bash tool's `timeout` set to 600000 and as its own Bash call, with nothing chained around it. Exit 0 means the command has finished and the end of its output is printed, not that the command passed: judge the command itself by its own exit code as P1 describes; exit 4 means it is still running, so run the same call again. `cfwf-task-wait` is only for background Bash commands: a sub-agent's result arrives on its own when it finishes, so it needs no wait, and `cfwf-task-wait` refuses a sub-agent's output file.
 - **P2.** A sub-agent may end its turn while a background command it started is still running, because the harness holds the sub-agent and wakes it once when the command finishes, with the command's exit code. It never reports or hands back while the command is still running, because its report would describe a result it has not seen. The main session of an unattended `-p` run must not end its turn while such a command is running, because ending its turn ends the run and can leave the command killed before it finishes, leaving the half-done state P3 describes.
 - **P3.** A role never stops a background command it started with `TaskStop`, except for the deadline use in P4, because the command must finish and clean up after itself, and killing it can leave a stale `.git/index.lock`, partial build output or a push in an unknown state. Nothing in the harness bounds how long a command runs, so the [30-minute deadline](#poll-loop-deadline) is enforced by the main session instead, as that rule describes.
 - **P4.** `TaskStop` has only these uses:
@@ -259,7 +260,7 @@ A long command runs with `run_in_background: true`. The role then waits for the 
 
 ### One Long-Running Command at a Time (MANDATORY)
 
-- **P1.** <a id="one-long-running-command"></a>A role never starts a long-running command while another long-running command it started is still running: it waits for the first command's completion notification (see [Finishing background work before handing back](#background-command-wait)) before starting the next. "Long-running" means every command in [Never Truncate Test/Commit Commands](#never-truncate-testcommit-commands-mandatory) (`git commit`/`pre-commit`/`pre-commit-check`, `npm test`, `npm ci`, `npm install`, `bun test`) plus any other build, test or lint run started with `run_in_background` (for example `bats test/`), plus every job started through a [build-dotnet MCP tool](dotnet.instructions.md#build-dotnet-mcp-tools-mandatory), which a role waits for with `job_result` as that section describes. [CI Monitor](agent-roles.instructions.md#ci-monitor)'s `cfwf pr checks-wait` command is not a long-running command for this rule, because it only reads check status from GitHub and uses almost no memory. This is because each of these commands can use most of a small host's memory, and two at once can get the whole session OOM-killed, losing every in-flight task.
+- **P1.** <a id="one-long-running-command"></a>A role never starts a long-running command while another long-running command it started is still running: it waits for the first command's completion notification (see [Finishing background work before handing back](#background-command-wait)) before starting the next. "Long-running" means every command in [Never Truncate Test/Commit Commands](#never-truncate-testcommit-commands-mandatory) (`git commit`/`pre-commit`/`pre-commit-check`, `npm test`, `npm ci`, `npm install`, `bun test`) plus any other build, test or lint run started with `run_in_background` (for example `bats test/`), plus every job started through a [build-dotnet MCP tool](dotnet.instructions.md#build-dotnet-mcp-tools-mandatory), which a role waits for with `job_result` as that section describes. [CI Monitor](agent-roles.instructions.md#ci-monitor)'s `mcp__cfwf__pr_checks_wait` call is not a long-running command for this rule, because it only reads check status from GitHub and uses almost no memory. This is because each of these commands can use most of a small host's memory, and two at once can get the whole session OOM-killed, losing every in-flight task.
 - **P2.** The rule applies across the whole session, not only within one role: the Orchestrator never has two roles running long-running commands at the same time, and never starts its own long-running command while a role it launched is running one.
 - **P3.** A role that must run several checks (for example `pre-commit-check` and then `bats test/`) runs them one after another, never in parallel, each waiting for the previous one's completion notification.
 - **P4.** These rules cover _how_ to run `pre-commit-check`, not _when_: see [When to Run pre-commit-check](git.instructions.md#when-to-run-pre-commit-check-mandatory). Running two unbounded commands (build, test suite, `pre-commit-check`, commit) at the same time is never allowed; run them one after another.
@@ -273,17 +274,16 @@ A long command runs with `run_in_background: true`. The role then waits for the 
   - In an interactive session, tell the human which command is still running and for how long.
   - In an unattended run, post the same as a comment on the work item, without the `Blocked` label, because the work is still in progress rather than waiting on a human:
 
-    ```bash
-    cfwf comment add --repo <owner/repo> --issue <number> --body-file - <<'COMMENT'
-    Still running after 30 minutes: <what>; stopping it at the deadline.
-    COMMENT
+    ```text
+    mcp__cfwf__comment_add  repo: <owner/repo>  issue: <number>
+      body: Still running after 30 minutes: <what>; stopping it at the deadline.
     ```
 
-    Use `--pr <number>` instead of `--issue` if the work item is a PR.
+    Use `pr` `<number>` instead of `issue` if the work item is a PR.
 
   Then the main session stops the overrunning command with `TaskStop`, never the role that started it. The role wakes with the command's non-zero exit code and reports that the command was stopped at the deadline, so the failure is handled like any other.
 
-  [CI Monitor](agent-roles.instructions.md#ci-monitor)'s `cfwf pr checks-wait` command needs no such wake-up and is never stopped, because it ends at its own `--timeout-minutes` limit and only reads, as [Waiting for a PR's Checks](github-cli.instructions.md#waiting-for-pr-checks) describes.
+  [CI Monitor](agent-roles.instructions.md#ci-monitor)'s `mcp__cfwf__pr_checks_wait` call needs no such wake-up and is never stopped, because it ends at its own `timeoutMinutes` limit and only reads, as [Waiting for a PR's Checks](github-cli.instructions.md#waiting-for-pr-checks) describes.
 
 ## Never Truncate Test/Commit Commands (MANDATORY)
 
@@ -298,7 +298,7 @@ This is a distinct concern from the waiting deadline above: that governs when yo
 - **A long stretch with no new output is normal and is not a hang.** Do not interpret silence as a failure and manually cancel or kill the command on that basis. Never stop waiting for the completion notification; only the main session stops a command, and only at the [30-minute deadline](#poll-loop-deadline).
 - A foreground command that reaches the tool's timeout is moved to the background, not killed. Wait for its completion notification as for any other background command.
 - A killed run does not just fail; it skips the target process's own cleanup (a bash `EXIT` trap, .NET's `IDisposable` teardown, etc.), leaving orphaned temp directories, lock files, or half-applied state behind. Orphaned temp directories under a shared path can break other tools that walk the same path.
-- In a .NET repository, build and test through the [build-dotnet MCP tools](dotnet.instructions.md#build-dotnet-mcp-tools-mandatory); the raw `dotnet build` and `dotnet test` commands are denied in the agent container. An MCP job is not a shell command: it is not started with `run_in_background` and not waited for with `cfwf task wait`; wait for it with `job_result`, never by polling `job_status`, as that section describes.
+- In a .NET repository, build and test through the [build-dotnet MCP tools](dotnet.instructions.md#build-dotnet-mcp-tools-mandatory); the raw `dotnet build` and `dotnet test` commands are denied in the agent container. An MCP job is not a shell command: it is not started with `run_in_background` and not waited for with [`cfwf-task-wait`](#cfwf-task-wait); wait for it with `job_result`, never by polling `job_status`, as that section describes.
 - Other `dotnet` commands that stay available (`dotnet pack`, `dotnet publish`, `dotnet changelog` when it runs as the [changelog MCP tools' fallback](changelog.instructions.md#changelog-mcp-tools), etc.) are not covered by this section; they may run in the foreground, but **always with an explicit maximum timeout set on the tool call**, never the tool's built-in default (e.g. Claude Code's Bash tool defaults to 2 minutes when no `timeout` is given; use the maximum available, e.g. 600000ms/10 minutes, explicitly). If even that maximum is not enough, use `run_in_background` and wait for the completion notification instead of accepting a truncated run.
 
 ### Sandbox-Caused False Timeouts in Benchmark/Perf Tests (MANDATORY)
