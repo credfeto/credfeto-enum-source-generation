@@ -86,6 +86,21 @@ inputs:
     required: false
     default: "10"
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version:
+    description: "Version of the Credfeto.DotNet.Code.Analysis.Overrides.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-funfair-buildcheck-version:
+    description: "Version of the FunFair.BuildCheck dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-sleet-version:
+    description: "Version of the sleet dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-tsqllint-version:
+    description: "Version of the TSQLLint dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -99,12 +114,14 @@ runs:
       uses: ./.github/actions/dotnet-build-check
       with:
         pre-release-build: "${{inputs.pre-release-build}}"
+        dotnet-tool-funfair-buildcheck-version: "${{inputs.dotnet-tool-funfair-buildcheck-version}}"
 
     - name: "Dotnet: Override code analysis rules"
       if: inputs.is-template != 'true'
       uses: ./.github/actions/dotnet-code-analysis-override
       with:
         release: "${{inputs.release}}"
+        dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
 
     - name: "Dotnet: Restore packages"
       working-directory: "${{github.workspace}}/src"
@@ -325,6 +342,7 @@ runs:
       with:
         db-folder: "${{inputs.db-folder}}"
         github-token: "${{inputs.github-token}}"
+        dotnet-tool-tsqllint-version: "${{inputs.dotnet-tool-tsqllint-version}}"
 
     ############################################################################################################
     # Publish ready for deploy
@@ -356,3 +374,4 @@ runs:
         nuget-username: "${{inputs.nuget-username}}"
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
+        dotnet-tool-sleet-version: "${{inputs.dotnet-tool-sleet-version}}"
