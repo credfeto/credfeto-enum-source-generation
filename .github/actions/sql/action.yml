@@ -12,6 +12,12 @@ inputs:
     description: "Github Token"
     required: true
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-tsqllint-version:
+    description: "Version of the TSQLLint dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -19,7 +25,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "TSQLLint"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-tsqllint-version}}"
 
     - name: "SQL: Lint SQL Files (TSQLLint)"
       uses: ./.github/actions/dotnet-tool-run
