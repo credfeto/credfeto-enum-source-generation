@@ -8,6 +8,12 @@ inputs:
     description: "Is this a release build"
     required: true
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version:
+    description: "Version of the Credfeto.DotNet.Code.Analysis.Overrides.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -15,7 +21,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "Credfeto.DotNet.Code.Analysis.Overrides.Cmd"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
 
     - name: "Dotnet: Override code analysis settings (Pre-Release)"
       if: inputs.release == 'false'
