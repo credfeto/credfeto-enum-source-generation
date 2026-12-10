@@ -28,6 +28,12 @@ inputs:
     description: "Any additional nuget feed to download packages from"
     required: false
 
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-funfair-buildversion-version:
+    description: "Version of the FunFair.BuildVersion dotnet tool to install; empty installs the latest"
+    required: false
+
 runs:
   using: "composite"
   steps:
@@ -46,4 +52,4 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "FunFair.BuildVersion"
-        tool-version: "latest"
+        tool-version: "${{inputs.dotnet-tool-funfair-buildversion-version}}"
