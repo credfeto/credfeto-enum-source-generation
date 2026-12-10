@@ -22,9 +22,6 @@ inputs:
     default: "true"
 
   # NPM
-  npm-production-packager-version:
-    description: "Version of the NPM output nuget packager to use"
-    required: false
   npm-content-package-wallet-password:
     description: "Password to unlock /Wallet.json"
     required: false
@@ -188,6 +185,36 @@ inputs:
     description: "Number of slowest tests to list in the job summary; empty uses the dotnet action's default"
     required: false
     default: ""
+
+  # DOTNET TOOLS (empty installs the latest version)
+  # Sort order: alphabetical, ascending, case-insensitive
+  dotnet-tool-credfeto-changelog-cmd-version:
+    description: "Version of the Credfeto.ChangeLog.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version:
+    description: "Version of the Credfeto.DotNet.Code.Analysis.Overrides.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-funfair-buildcheck-version:
+    description: "Version of the FunFair.BuildCheck dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-funfair-buildversion-version:
+    description: "Version of the FunFair.BuildVersion dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-funfair-content-packager-cmd-version:
+    description: "Version of the FunFair.Content.Packager.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-funfair-content-packagesigner-cmd-version:
+    description: "Version of the FunFair.Content.PackageSigner.Cmd dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-microsoft-sqlpackage-version:
+    description: "Version of the microsoft.sqlpackage dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-sleet-version:
+    description: "Version of the sleet dotnet tool to install; empty installs the latest"
+    required: false
+  dotnet-tool-tsqllint-version:
+    description: "Version of the TSQLLint dotnet tool to install; empty installs the latest"
+    required: false
 
 runs:
   using: "composite"
@@ -424,6 +451,7 @@ runs:
         nuget-additional-restore-feed-prerelease-cache: "${{inputs.nuget-additional-restore-feed-prerelease-cache}}"
         nuget-additional-restore-feed-release: "${{inputs.nuget-additional-restore-feed-release}}"
         nuget-additional-restore-feed-prerelease: "${{inputs.nuget-additional-restore-feed-prerelease}}"
+        dotnet-tool-funfair-buildversion-version: "${{inputs.dotnet-tool-funfair-buildversion-version}}"
 
     - name: "Set up QEMU"
       if: steps.check_files.outputs.DOCKERFILE_EXIST == 'true'
@@ -520,7 +548,7 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "FunFair.Content.Packager.Cmd"
-        tool-version: "${{inputs.npm-production-packager-version}}"
+        tool-version: "${{inputs.dotnet-tool-funfair-content-packager-cmd-version}}"
 
     - name: "Install Package Store Signer"
       if: |-
@@ -530,14 +558,14 @@ runs:
       uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "FunFair.Content.PackageSigner.Cmd"
-        tool-version: "${{inputs.npm-production-packager-version}}"
+        tool-version: "${{inputs.dotnet-tool-funfair-content-packagesigner-cmd-version}}"
 
     - name: "Install Changelog Tool"
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
       uses: ./.github/actions/dotnet-tool
       with:
-        tool-name: "Credfeto.Changelog.Cmd"
-        tool-version: "latest"
+        tool-name: "Credfeto.ChangeLog.Cmd"
+        tool-version: "${{inputs.dotnet-tool-credfeto-changelog-cmd-version}}"
 
     - name: "Create Release Notes"
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
@@ -595,6 +623,10 @@ runs:
         dotnet-docker-platform: "${{steps.docker_image.outputs.docker-platform}}"
         slow-test-threshold-seconds: "${{inputs.slow-test-threshold-seconds}}"
         slow-test-top: "${{inputs.slow-test-top}}"
+        dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
+        dotnet-tool-funfair-buildcheck-version: "${{inputs.dotnet-tool-funfair-buildcheck-version}}"
+        dotnet-tool-sleet-version: "${{inputs.dotnet-tool-sleet-version}}"
+        dotnet-tool-tsqllint-version: "${{inputs.dotnet-tool-tsqllint-version}}"
 
     ############################################################################################################
     # Merge and summarise Roslyn analyzer SARIF files
@@ -716,6 +748,7 @@ runs:
         sql-db: "${{inputs.sql-db}}"
         sql-user: "${{inputs.sql-user}}"
         sql-password: "${{inputs.sql-password}}"
+        dotnet-tool-microsoft-sqlpackage-version: "${{inputs.dotnet-tool-microsoft-sqlpackage-version}}"
 
     - name: "Dotnet: Deploy Check"
       shell: bash
@@ -768,6 +801,7 @@ runs:
       with:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
+        dotnet-tool-sleet-version: "${{inputs.dotnet-tool-sleet-version}}"
 
     ############################################################################################################
     # Create GitHub Release
