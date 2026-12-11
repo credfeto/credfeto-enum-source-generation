@@ -17,8 +17,6 @@ runs:
     - name: "Generate temporary filename"
       id: generate-filename
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-      env:
-        RUNNER_TEMP: "${{runner.temp}}"
       with:
         script: |
           const crypto = require('node:crypto');
@@ -38,4 +36,4 @@ runs:
         script: |
           const fs = require('node:fs');
 
-          fs.writeFileSync(process.env.FILE, process.env.VALUE || '');
+          fs.writeFileSync(process.env.FILE, process.env.VALUE);
