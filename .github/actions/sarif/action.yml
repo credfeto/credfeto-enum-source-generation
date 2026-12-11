@@ -15,17 +15,30 @@ runs:
   using: "composite"
   steps:
     - name: "Sarif Files to upload"
-      shell: bash
-      working-directory: "${{github.workspace}}/results"
-      run: |
-        ls -la
-        rm -f ./*.Tests.sarif
-        if [ -n "$(find . -maxdepth 1 -name '*.sarif' -print -quit)" ]; then
-          echo "SARIF_HASH=present" >> "$GITHUB_ENV"
-        else
-          echo "No sarif files to upload"
-          echo "SARIF_HASH=" >> "$GITHUB_ENV"
-        fi
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+
+          const resultsDir = path.join(process.env.GITHUB_WORKSPACE, 'results');
+
+          execFileSync('ls', ['-la'], { cwd: resultsDir, stdio: 'inherit' });
+
+          // Test project results are not uploaded to code scanning.
+          for (const name of fs.readdirSync(resultsDir)) {
+            if (!name.startsWith('.') && name.endsWith('.Tests.sarif')) {
+              fs.rmSync(path.join(resultsDir, name), { force: true });
+            }
+          }
+
+          const hasSarif = fs.readdirSync(resultsDir).some((name) => name.endsWith('.sarif'));
+          if (!hasSarif) {
+            core.info('No sarif files to upload');
+          }
+
+          core.exportVariable('SARIF_HASH', hasSarif ? 'present' : '');
 
     - name: "Upload SARIF file for diagnostics"
       id: sarif
