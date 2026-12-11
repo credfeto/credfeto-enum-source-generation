@@ -62,7 +62,7 @@ runs:
           ];
 
           const feedUrls = Object.fromEntries(feedVariables.map((name) => {
-            const value = process.env[name] || '';
+            const value = process.env[name];
             return [name, trimmedVariables.has(name) ? value.trim() : value];
           }));
 
