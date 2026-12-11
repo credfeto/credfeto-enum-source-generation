@@ -7,31 +7,35 @@ runs:
   using: composite
   steps:
     - name: "Check for prohibited files"
-      shell: bash
-      run: |
-        patterns=(
-          '**/.deleteme.now'
-        )
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
 
-        list=$(mktemp)
-        trap 'rm -f "${list}"' EXIT
+          // Sort order: alphabetical, ascending, case-insensitive
+          const patterns = [
+            '**/.deleteme.now',
+          ];
 
-        found=0
-        for pattern in "${patterns[@]}"; do
-          if ! git ls-files -z --cached -- "${pattern}" > "${list}"; then
-            echo "::error::❌ Failed to list tracked files matching ${pattern}"
-            exit 1
-          fi
+          let found = 0;
 
-          while IFS= read -r -d '' file; do
-            found=1
-            echo "::error file=${file//[$'\r\n']/ }::❌ Prohibited file found: ${file//[$'\r\n']/ } (matches ${pattern})"
-          done < "${list}"
-        done
+          for (const pattern of patterns) {
+            const files = execFileSync('git', ['ls-files', '-z', '--cached', '--', pattern], {
+              encoding: 'utf8',
+              maxBuffer: 256 * 1024 * 1024,
+            })
+              .split('\0')
+              .filter(Boolean);
 
-        if [ "${found}" -eq 1 ]; then
-          echo "❌ Found prohibited file(s)."
-          exit 1
-        fi
+            for (const file of files) {
+              found++;
+              core.error(`❌ Prohibited file found: ${file} (matches ${pattern})`, { file });
+            }
+          }
 
-        echo "✅ No prohibited files found."
+          if (found > 0) {
+            core.setFailed('❌ Found prohibited file(s).');
+            return;
+          }
+
+          core.info('✅ No prohibited files found.');
