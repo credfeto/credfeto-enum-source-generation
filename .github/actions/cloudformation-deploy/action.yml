@@ -42,7 +42,7 @@ runs:
         AWS_LOAD_BALANCER_PRIORITY: "${{inputs.aws-load-balancer-priority}}"
       with:
         script: |
-          const priorityText = process.env.AWS_LOAD_BALANCER_PRIORITY || '';
+          const priorityText = process.env.AWS_LOAD_BALANCER_PRIORITY;
 
           if (!/^[0-9]+$/.test(priorityText)) {
             core.setFailed('❌ AWS_LOAD_BALANCER_PRIORITY must be a non-negative integer');
@@ -113,7 +113,7 @@ runs:
         script: |
           const fs = require('node:fs');
 
-          const snsArn = (process.env.CLOUDFORMATION_SNS_ARN || '').replace(/[\r\n]/g, ' ');
+          const snsArn = process.env.CLOUDFORMATION_SNS_ARN.replace(/[\r\n]/g, ' ');
           const parameters = JSON.parse(fs.readFileSync(process.env.TEMPLATE_PARAMETERS_FILE, 'utf8'));
 
           core.info(`SNS ARN: ${snsArn}`);
@@ -133,7 +133,7 @@ runs:
           const { execFileSync } = require('node:child_process');
 
           const stack = process.env.CLOUD_FORMATION_STACK;
-          const snsArn = process.env.CLOUDFORMATION_SNS_ARN || '';
+          const snsArn = process.env.CLOUDFORMATION_SNS_ARN;
 
           const notificationArgs = snsArn === '' ? [] : ['--notification-arns', snsArn];
 
