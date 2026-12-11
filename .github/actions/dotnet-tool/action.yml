@@ -15,23 +15,46 @@ runs:
   using: "composite"
   steps:
     - name: "Install dotnet tool"
-      shell: bash
-      working-directory: "${{github.workspace}}"
-      run: |
-        VERSION="${TOOL_VERSION#"${TOOL_VERSION%%[![:space:]]*}"}"
-        VERSION="${VERSION%"${VERSION##*[![:space:]]}"}"
-        VERSION_ARGS=()
-        REQUESTED_VERSION='latest'
-        if [ -n "$VERSION" ] && [ "${VERSION,,}" != 'latest' ]; then
-          VERSION_ARGS=(--version "$VERSION")
-          REQUESTED_VERSION="$VERSION"
-        fi
-        attempts=5
-        r=$attempts
-        while ! dotnet tool install --local "$TOOL_NAME" "${VERSION_ARGS[@]}" --create-manifest-if-needed --ignore-failed-sources --verbosity diag; do
-          ((--r)) || { echo "::error::❌ Dotnet tool install of ${TOOL_NAME} (version ${REQUESTED_VERSION}) failed after ${attempts} attempts"; exit 1; }
-          sleep 30
-        done
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         TOOL_NAME: "${{inputs.tool-name}}"
         TOOL_VERSION: "${{inputs.tool-version}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+          const { setTimeout: delay } = require('node:timers/promises');
+
+          const attempts = 5;
+          const retryDelayMs = 30000;
+          const toolName = process.env.TOOL_NAME;
+          const version = (process.env.TOOL_VERSION || '').trim();
+          const pinned = version !== '' && version.toLowerCase() !== 'latest';
+          const requestedVersion = pinned ? version : 'latest';
+          const versionArgs = pinned ? ['--version', version] : [];
+
+          const install = () => {
+            try {
+              execFileSync('dotnet', [
+                'tool', 'install', '--local', toolName,
+                ...versionArgs,
+                '--create-manifest-if-needed',
+                '--ignore-failed-sources',
+                '--verbosity', 'diag',
+              ], { cwd: process.env.GITHUB_WORKSPACE, stdio: 'inherit' });
+              return true;
+            } catch {
+              return false;
+            }
+          };
+
+          for (let attempt = 1; attempt <= attempts; attempt++) {
+            if (install()) {
+              return;
+            }
+            if (attempt < attempts) {
+              await delay(retryDelayMs);
+            }
+          }
+
+          const name = toolName.replace(/[\r\n]/g, ' ');
+          core.setFailed(`❌ Dotnet tool install of ${name} (version ${requestedVersion.replace(/[\r\n]/g, ' ')}) failed after ${attempts} attempts`);
