@@ -33,10 +33,9 @@ runs:
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         USE_NUGET_CACHE_INPUT: "${{inputs.use-nuget-cache}}"
-        CACHE_RUNNER_ENVIRONMENT: "${{runner.environment}}"
       with:
         script: |
-          const requested = (process.env.USE_NUGET_CACHE_INPUT || '').toLowerCase();
+          const requested = process.env.USE_NUGET_CACHE_INPUT.toLowerCase();
 
           // Sort order: alphabetical, ascending, case-insensitive
           const validValues = ['', 'false', 'true'];
@@ -46,7 +45,7 @@ runs:
           }
 
           // Only self-hosted runners can reach the caches.
-          const useCache = requested === 'true' && process.env.CACHE_RUNNER_ENVIRONMENT === 'self-hosted' ? 'true' : 'false';
+          const useCache = requested === 'true' && process.env.RUNNER_ENVIRONMENT === 'self-hosted' ? 'true' : 'false';
 
           core.exportVariable('USE_NUGET_CACHE', useCache);
           core.setOutput('use-nuget-cache', useCache);
@@ -62,14 +61,14 @@ runs:
       with:
         script: |
           // Trim before the newline check so a value saved with a trailing newline is accepted, while an embedded one is still rejected.
-          const trimmed = (name) => (process.env[name] || '').trim();
+          const trimmed = (name) => process.env[name].trim();
 
           // Sort order: order the values are checked and exported in
           const caches = [
-            { input: 'nuget-baget-cache', name: 'NUGET_BAGET_CACHE', value: process.env.NUGET_BAGET_CACHE || '' },
+            { input: 'nuget-baget-cache', name: 'NUGET_BAGET_CACHE', value: process.env.NUGET_BAGET_CACHE },
             { input: 'prerelease-baget-cache', name: 'PRERELEASE_BAGET_CACHE', value: trimmed('PRERELEASE_BAGET_CACHE') },
             { input: 'release-baget-cache', name: 'RELEASE_BAGET_CACHE', value: trimmed('RELEASE_BAGET_CACHE') },
-            { input: 'npm-cache', name: 'NPM_REGISTRY', value: process.env.NPM_CACHE || '' },
+            { input: 'npm-cache', name: 'NPM_REGISTRY', value: process.env.NPM_CACHE },
           ];
 
           const invalid = caches.find((cache) => /[\r\n]/.test(cache.value));
