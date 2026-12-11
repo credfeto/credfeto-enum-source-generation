@@ -8,11 +8,8 @@ inputs:
     description: "Whether to build a production build: true or false (case-insensitive); any other value fails"
     required: true
   build-version:
-    description: >-
-      Build version already allocated by the caller; when empty, a unique build number is
-      allocated here
-    required: false
-    default: ""
+    description: "Build version already allocated by the caller; must not be empty"
+    required: true
   publish:
     description: >-
       Whether to publish/deploy build outputs: 'true' or 'false' (case-insensitive); any other
@@ -226,7 +223,7 @@ runs:
         PRODUCTION_BUILD: "${{inputs.production-build}}"
       with:
         script: |
-          const productionBuild = (process.env.PRODUCTION_BUILD || '').toLowerCase();
+          const productionBuild = process.env.PRODUCTION_BUILD.toLowerCase();
           if (productionBuild !== 'true' && productionBuild !== 'false') {
             core.setFailed("❌ production-build must be 'true' or 'false'");
           }
@@ -235,15 +232,25 @@ runs:
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         PUBLISH: "${{inputs.publish}}"
+      with:
+        script: |
+          const publish = process.env.PUBLISH.toLowerCase();
+          if (publish !== 'true' && publish !== 'false') {
+            core.setFailed("❌ publish must be 'true' or 'false'");
+          }
+
+    # GitHub does not enforce required inputs of a composite action, so check it here.
+    - name: "Check build-version is valid"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
         BUILD_VERSION_INPUT: "${{inputs.build-version}}"
       with:
         script: |
-          const publish = (process.env.PUBLISH || '').toLowerCase();
-          if (publish !== 'true' && publish !== 'false') {
-            core.setFailed("❌ publish must be 'true' or 'false'");
-          } else if (publish === 'false' && !process.env.BUILD_VERSION_INPUT) {
-            // Allocating a build number needs a write token, which an unpublished run must not use.
-            core.setFailed("❌ build-version must be supplied when publish is 'false'");
+          const buildVersion = process.env.BUILD_VERSION_INPUT;
+          if (buildVersion === '') {
+            core.setFailed('❌ build-version must be supplied');
+          } else if (/[\r\n]/.test(buildVersion)) {
+            core.setFailed('❌ build-version must not contain newlines');
           }
 
     - name: "Check Repo Visibility"
@@ -421,14 +428,13 @@ runs:
       env:
         AWS_KEY_ID: "${{inputs.aws-access-key-id}}"
         AWS_SECRET_KEY: "${{inputs.aws-secret-access-key}}"
-        ACTOR: "${{github.actor}}"
         IS_FORK: "${{github.event.pull_request.head.repo.fork}}"
       with:
         script: |
           if (process.env.AWS_KEY_ID && process.env.AWS_SECRET_KEY) {
             core.info('AWS key for CloudFormation template validation is set');
             core.setOutput('validate', 'true');
-          } else if (process.env.ACTOR === 'dependabot[bot]' || process.env.IS_FORK === 'true') {
+          } else if (process.env.GITHUB_ACTOR === 'dependabot[bot]' || process.env.IS_FORK === 'true') {
             core.info('AWS key for CloudFormation template validation is not available; skipping validation');
             core.setOutput('validate', 'false');
           } else {
@@ -499,24 +505,14 @@ runs:
           const buildEnv = ['DOTNET_EXIST', 'NPM_EXIST_ROOT', 'NPM_EXIST_SRC'].some(name => process.env[name] === 'true');
           core.setOutput('BUILD_ENV', buildEnv ? 'true' : 'false');
 
-    - name: "Get Unique Build Number"
-      if: inputs.build-version == ''
-      uses: ./.github/actions/build-version
-      with:
-        github-token: "${{inputs.github-token}}"
-
+    # The calling workflows' later steps read BUILD_VERSION from the job environment.
     - name: "Use Allocated Build Number"
-      if: inputs.build-version != ''
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         BUILD_VERSION_INPUT: "${{inputs.build-version}}"
       with:
         script: |
           const buildVersion = process.env.BUILD_VERSION_INPUT;
-          if (/[\r\n]/.test(buildVersion)) {
-            core.setFailed('❌ build-version must not contain newlines');
-            return;
-          }
 
           core.exportVariable('BUILD_VERSION', buildVersion);
           core.notice(`Using allocated build version: ${buildVersion}`);
@@ -538,13 +534,13 @@ runs:
         { echo "DEPLOY=false"; echo "RELEASE=false"; } >> "$GITHUB_ENV"
 
     - name: "Deploy check - Is main or master"
-      if: endsWith(env.BUILD_VERSION, '-main') || endsWith(env.BUILD_VERSION, '-master')
+      if: endsWith(inputs.build-version, '-main') || endsWith(inputs.build-version, '-master')
       shell: bash
       run: |
         { echo "DEPLOY=true"; echo "RELEASE=false"; } >> "$GITHUB_ENV"
 
     - name: "Deploy check - Is release branch"
-      if: "!contains(env.BUILD_VERSION, '-')"
+      if: "!contains(inputs.build-version, '-')"
       shell: bash
       run: |
         { echo "DEPLOY=true"; echo "RELEASE=true"; } >> "$GITHUB_ENV"
@@ -598,7 +594,7 @@ runs:
           --extract
           RELEASE_NOTES.md
           --version
-          ${{env.BUILD_VERSION}}
+          ${{inputs.build-version}}
 
     - name: "Read Release Notes"
       id: release_notes
@@ -626,7 +622,7 @@ runs:
       uses: ./.github/actions/dotnet
       with:
         production-build: "${{inputs.production-build}}"
-        build-version: "${{env.BUILD_VERSION}}"
+        build-version: "${{inputs.build-version}}"
         release-notes: "${{steps.release_notes.outputs.RELEASE_NOTES}}"
         release: "${{env.RELEASE}}"
         pre-release-build: "${{steps.find_pull_request.outputs.pre-release-build || 'false'}}"
@@ -684,7 +680,7 @@ runs:
       if: steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true'
       uses: ./.github/actions/npm
       with:
-        build-version: "${{env.BUILD_VERSION}}"
+        build-version: "${{inputs.build-version}}"
         npm-content-package-wallet-password: "${{inputs.npm-content-package-wallet-password}}"
         npm-package-store-signing-wallet: "${{inputs.npm-package-store-signing-wallet}}"
         npm-package-store-signing-wallet-password: "${{inputs.npm-package-store-signing-wallet-password}}"
@@ -743,7 +739,7 @@ runs:
       uses: ./.github/actions/docker-build-to-registry
       with:
         deploy: "${{inputs.publish == 'true' && env.DEPLOY || 'false'}}"
-        build-version: "${{env.BUILD_VERSION}}"
+        build-version: "${{inputs.build-version}}"
         build-tag: "${{inputs.build-tag}}"
         app-owner: "${{steps.docker_image.outputs.app-owner}}"
         app-name: "${{steps.docker_image.outputs.app-name}}"
@@ -802,7 +798,7 @@ runs:
       with:
         cloud-formation-stack: "${{inputs.cloud-formation-stack}}"
         cloud-formation-template-file: "cloudformation.json"
-        build-version: "${{env.BUILD_VERSION}}"
+        build-version: "${{inputs.build-version}}"
         docker-app-owner: "${{steps.docker_image.outputs.app-owner}}"
         docker-app-name: "${{steps.docker_image.outputs.app-name}}"
         api-host: "${{inputs.api-host}}"
@@ -835,7 +831,7 @@ runs:
       uses: ./.github/actions/create-release
       with:
         github-token: "${{inputs.github-token}}"
-        version: "${{env.BUILD_VERSION}}"
+        version: "${{inputs.build-version}}"
         release-notes-file: "RELEASE_NOTES.md"
 
     ############################################################################################################
