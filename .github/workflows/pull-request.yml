@@ -77,16 +77,25 @@ jobs:
       - name: "Get last commit info"
         id: commit-info
         if: steps.findPr.outputs.number == ''
-        shell: bash
-        run: |
-          title="$(git log -1 --pretty=%s)" || {
-            echo "::error::❌ Failed to read the last commit title"
-            exit 1
-          }
-          case "$title" in
-            *$'\n'*|*$'\r'*) echo "::error::❌ Commit title must not contain newlines"; exit 1;;
-          esac
-          echo "commit-title=$title" >> "$GITHUB_OUTPUT"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { execFileSync } = require('child_process');
+
+            let title;
+            try {
+              title = execFileSync('git', ['log', '-1', '--pretty=%s'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\n+$/, '');
+            } catch {
+              core.setFailed('❌ Failed to read the last commit title');
+              return;
+            }
+
+            if (/[\r\n]/.test(title)) {
+              core.setFailed('❌ Commit title must not contain newlines');
+              return;
+            }
+
+            core.setOutput('commit-title', title);
 
       - name: "Check Required Secrets"
         if: steps.findPr.outputs.number == ''
