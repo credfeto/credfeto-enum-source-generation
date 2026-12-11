@@ -25,11 +25,11 @@ concurrency:
 # repository or organisation settings that require approval for fork pull request workflows and
 # that stop self-hosted runner groups being used by public repositories or fork pull requests.
 env:
-  HEAD_REF: "${{github.head_ref}}"
-  BASE_REF: "${{github.base_ref}}"
   IS_FORK_PR: >-
     ${{github.event_name == 'pull_request'
     && github.event.pull_request.head.repo.full_name != github.repository}}
+  # Shared by the changelog-template-unreleased-is-empty and changelog-has-no-placeholders jobs.
+  CHANGELOG_TOOL_TIMEOUT_MINUTES: "10"
 
 jobs:
   repo-info:
@@ -91,8 +91,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            core.info(`Branch: ${process.env.HEAD_REF}`);
-            core.info(`Base Branch: ${process.env.BASE_REF}`);
+            core.info(`Branch: ${process.env.GITHUB_HEAD_REF}`);
+            core.info(`Base Branch: ${process.env.GITHUB_BASE_REF}`);
             core.info(`Repo: ${context.repo.owner}/${context.repo.repo}`);
             core.info(`Owner: ${context.repo.owner}`);
 
@@ -100,8 +100,8 @@ jobs:
               .addHeading('Info')
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
-                ['Branch', `${process.env.HEAD_REF}`],
-                ['Base Branch', `${process.env.BASE_REF}`],
+                ['Branch', `${process.env.GITHUB_HEAD_REF}`],
+                ['Base Branch', `${process.env.GITHUB_BASE_REF}`],
                 ['Repo', `${context.repo.owner}/${context.repo.repo}`],
                 ['Owner', `${context.repo.owner}`],
               ])
@@ -149,7 +149,7 @@ jobs:
           script: |
             const { execFileSync } = require('child_process');
 
-            const baseRef = process.env.BASE_REF;
+            const baseRef = process.env.GITHUB_BASE_REF;
             // git diff --exit-code exits 0 when CHANGELOG.md is unchanged and 1 when it changed; anything else is an error.
             try {
               execFileSync('git', ['diff', '--exit-code', '--no-patch', '--merge-base', `origin/${baseRef}`, 'CHANGELOG.md'], {
@@ -307,17 +307,18 @@ jobs:
               process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
             };
 
+            const timeoutMinutes = Number(process.env.CHANGELOG_TOOL_TIMEOUT_MINUTES);
             let output;
             try {
-              // The output is captured, never echoed live, and the run is stopped after 10 minutes.
+              // The output is captured, never echoed live, and the run is stopped after timeoutMinutes minutes.
               output = execFileSync(
                 'dotnet',
                 ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
-                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 },
+                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMinutes * 60 * 1000 },
               );
             } catch (error) {
               printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
-              const reason = error.code === 'ETIMEDOUT' ? ' (timed out after 10 minutes)' : '';
+              const reason = error.code === 'ETIMEDOUT' ? ` (timed out after ${timeoutMinutes} minutes)` : '';
               core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
               return;
             }
@@ -397,17 +398,18 @@ jobs:
               process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
             };
 
+            const timeoutMinutes = Number(process.env.CHANGELOG_TOOL_TIMEOUT_MINUTES);
             let output;
             try {
-              // The output is captured, never echoed live, and the run is stopped after 10 minutes.
+              // The output is captured, never echoed live, and the run is stopped after timeoutMinutes minutes.
               output = execFileSync(
                 'dotnet',
                 ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
-                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 },
+                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMinutes * 60 * 1000 },
               );
             } catch (error) {
               printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
-              const reason = error.code === 'ETIMEDOUT' ? ' (timed out after 10 minutes)' : '';
+              const reason = error.code === 'ETIMEDOUT' ? ` (timed out after ${timeoutMinutes} minutes)` : '';
               core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
               return;
             }
@@ -788,7 +790,7 @@ jobs:
       - name: "Check for a changelog-only change"
         uses: ./.github/actions/check-not-changelog-only
         with:
-          base-ref: "${{env.BASE_REF}}"
+          base-ref: "${{github.base_ref}}"
 
   # @@required: merge
   valid-changelog:
