@@ -37,7 +37,9 @@ runs:
       working-directory: "${{github.workspace}}"
       shell: bash
       run: |
-        timeout 10m dotnet nuget push "dist/*.nupkg" --source "$NUGET_FEED" --api-key "$NUGET_API_KEY" --skip-duplicate
+        # timeout only sends SIGTERM at its limit; --kill-after sends SIGKILL if the push ignores it, so a hung push
+        # cannot hold the job until its own (by default 6-hour) limit.
+        timeout --kill-after=30s 10m dotnet nuget push "dist/*.nupkg" --source "$NUGET_FEED" --api-key "$NUGET_API_KEY" --skip-duplicate
       env:
         NUGET_FEED: "${{inputs.nuget-feed}}"
         NUGET_API_KEY: "${{inputs.nuget-api-key}}"
