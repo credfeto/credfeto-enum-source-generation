@@ -154,8 +154,8 @@ runs:
           // The key becomes a directory name under $GITHUB_WORKSPACE/.dotnet that is later deleted, so only accept SDK version shapes
           const sdkVersionPattern = /^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$/;
 
-          const sdkVersions = (process.env.SDK_VERSIONS || '').split('\n');
-          const sdkVersionsKey = process.env.SDK_VERSIONS_KEY || '';
+          const sdkVersions = process.env.SDK_VERSIONS.split('\n');
+          const sdkVersionsKey = process.env.SDK_VERSIONS_KEY;
 
           if (!sdkVersions.every((version) => sdkVersionPattern.test(version))) {
             core.setFailed('❌ Resolved dotnet SDK versions must be MAJOR.MINOR.PATCH[-PRERELEASE]');
@@ -250,7 +250,7 @@ runs:
             }
           };
 
-          const requiredSdks = (process.env.SDK_VERSIONS || '').split('\n').filter(Boolean);
+          const requiredSdks = process.env.SDK_VERSIONS.split('\n').filter(Boolean);
 
           const isMissingSdk = () => {
             const installedSdks = listInstalledSdks();
@@ -323,7 +323,8 @@ runs:
           const comparePre = (a, b) => {
             const left = a.split('.');
             const right = b.split('.');
-            for (let i = 0; i < Math.max(left.length, right.length); i++) {
+            const length = Math.max(left.length, right.length);
+            for (let i = 0; i < length; i++) {
               if (left[i] === undefined) {
                 return -1;
               }
