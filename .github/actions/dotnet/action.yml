@@ -124,22 +124,43 @@ runs:
         dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
 
     - name: "Dotnet: Restore packages"
-      working-directory: "${{github.workspace}}/src"
-      shell: bash
-      run: |
-        attempts=5
-        r=$attempts
-        delay=30
-        until dotnet restore \
-              --warnaserror \
-              -nodeReuse:False \
-              -p:NoWarn=MSB4241 \
-              -p:SuppressNETCoreSdkPreviewMessage=true
-        do
-          ((--r)) || { echo "::error::❌ Dotnet restore failed after ${attempts} attempts"; exit 1; }
-          echo "⚠️ Restore failed, retrying in ${delay}s ($r attempt(s) left)"
-          sleep "${delay}"
-        done
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+          const { setTimeout: delay } = require('node:timers/promises');
+
+          const attempts = 5;
+          const delaySeconds = 30;
+
+          const restore = () => {
+            try {
+              execFileSync('dotnet', [
+                'restore',
+                '--warnaserror',
+                '-nodeReuse:False',
+                '-p:NoWarn=MSB4241',
+                '-p:SuppressNETCoreSdkPreviewMessage=true',
+              ], { cwd: path.join(process.env.GITHUB_WORKSPACE, 'src'), stdio: 'inherit' });
+              return true;
+            } catch {
+              return false;
+            }
+          };
+
+          for (let attempt = 1; attempt <= attempts; attempt++) {
+            if (restore()) {
+              return;
+            }
+            const remaining = attempts - attempt;
+            if (remaining > 0) {
+              core.info(`⚠️ Restore failed, retrying in ${delaySeconds}s (${remaining} attempt(s) left)`);
+              await delay(delaySeconds * 1000);
+            }
+          }
+
+          core.setFailed(`❌ Dotnet restore failed after ${attempts} attempts`);
 
     - name: "Dotnet: Build"
       working-directory: "${{github.workspace}}/src"
@@ -164,40 +185,55 @@ runs:
 
     ## RUN TESTS
     - name: "Dotnet: Test"
-      working-directory: "${{github.workspace}}/src"
-      shell: bash
-      run: |
-        threshold="${SLOW_TEST_THRESHOLD_SECONDS:-2}"
-        if ! [[ "$threshold" =~ ^[1-9][0-9]{0,5}$ ]]; then
-          echo "⚠️ slow-test-threshold-seconds is not a positive whole number; using 2"
-          threshold=2
-        fi
-        rm -rf "$TEST_RESULTS_DIR"
-        dotnet test \
-                  --configuration Release \
-                  --long-running "$threshold" \
-                  --filter-not-namespace "*.Benchmark.Tests" \
-                  --filter-not-namespace "*.Benchmark.Tests.*" \
-                  --filter-not-namespace "*.Integration.Tests" \
-                  --filter-not-namespace "*.Integration.Tests.*" \
-                  --parallel-algorithm aggressive \
-                  --ignore-exit-code 8 \
-                  --report-github \
-                  --report-xunit-trx \
-                  --results-directory "$TEST_RESULTS_DIR" \
-                  "-p:ContinuousIntegrationBuild=true" \
-                  "-p:EnableSarif=True" \
-                  "-p:IsProduction=$PRODUCTION_BUILD" \
-                  "-p:NoWarn=MSB4241" \
-                  "-p:Optimize=true" \
-                  "-p:SuppressNETCoreSdkPreviewMessage=true" \
-                  "-p:Version=$BUILD_VERSION"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ReleaseNotes: "${{inputs.release-notes}}"
         PRODUCTION_BUILD: "${{inputs.production-build}}"
         BUILD_VERSION: "${{inputs.build-version}}"
         SLOW_TEST_THRESHOLD_SECONDS: "${{inputs.slow-test-threshold-seconds}}"
         TEST_RESULTS_DIR: "${{runner.temp}}/test-results"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+
+          const thresholdText = process.env.SLOW_TEST_THRESHOLD_SECONDS || '2';
+          const validThreshold = /^[1-9][0-9]{0,5}$/.test(thresholdText);
+          if (!validThreshold) {
+            core.info('⚠️ slow-test-threshold-seconds is not a positive whole number; using 2');
+          }
+          const threshold = validThreshold ? thresholdText : '2';
+          const resultsDir = process.env.TEST_RESULTS_DIR;
+
+          fs.rmSync(resultsDir, { recursive: true, force: true });
+
+          try {
+            execFileSync('dotnet', [
+              'test',
+              '--configuration', 'Release',
+              '--long-running', threshold,
+              '--filter-not-namespace', '*.Benchmark.Tests',
+              '--filter-not-namespace', '*.Benchmark.Tests.*',
+              '--filter-not-namespace', '*.Integration.Tests',
+              '--filter-not-namespace', '*.Integration.Tests.*',
+              '--parallel-algorithm', 'aggressive',
+              '--ignore-exit-code', '8',
+              '--report-github',
+              '--report-xunit-trx',
+              '--results-directory', resultsDir,
+              '-p:ContinuousIntegrationBuild=true',
+              '-p:EnableSarif=True',
+              `-p:IsProduction=${process.env.PRODUCTION_BUILD}`,
+              '-p:NoWarn=MSB4241',
+              '-p:Optimize=true',
+              '-p:SuppressNETCoreSdkPreviewMessage=true',
+              `-p:Version=${process.env.BUILD_VERSION}`,
+            ], { cwd: path.join(process.env.GITHUB_WORKSPACE, 'src'), stdio: 'inherit' });
+          } catch (error) {
+            core.setFailed(`❌ Dotnet test failed with exit code ${error.status}`);
+            return;
+          }
 
     - name: "Dotnet: Slowest tests report"
       if: always()
