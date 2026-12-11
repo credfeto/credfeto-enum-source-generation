@@ -16,17 +16,26 @@ runs:
   steps:
     - name: "Generate temporary filename"
       id: generate-filename
-      shell: bash
-      run: |
-        echo "file=$RUNNER_TEMP/$(openssl rand -base64 40 | tr '/+' '_-' | tr -d '=').tmp" >> "${GITHUB_OUTPUT}"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         RUNNER_TEMP: "${{runner.temp}}"
+      with:
+        script: |
+          const crypto = require('node:crypto');
+          const path = require('node:path');
+
+          const name = crypto.randomBytes(40).toString('base64url');
+
+          core.setOutput('file', path.join(process.env.RUNNER_TEMP, `${name}.tmp`));
 
     - name: "Write secret to file"
       id: write-file
-      shell: bash
-      run: |
-        printf '%s' "$VALUE" > "${FILE}"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         FILE: "${{steps.generate-filename.outputs.file}}"
         VALUE: "${{inputs.secret}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          fs.writeFileSync(process.env.FILE, process.env.VALUE || '');
