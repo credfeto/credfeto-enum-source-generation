@@ -25,22 +25,28 @@ runs:
 
     - name: "Dotnet: Find Solution"
       id: find_solution
-      working-directory: "${{github.workspace}}/src"
-      shell: bash
-      run: |
-        echo "Looking for solution"
-        SOLUTION="$(find . -type f -iname "*.sln" | head -1)" || {
-          echo "::error::❌ Failed to search for .sln files under src"
-          exit 1
-        }
-        if [ -z "$SOLUTION" ]; then
-          SOLUTION="$(find . -type f -iname "*.slnx" | head -1)" || {
-            echo "::error::❌ Failed to search for .slnx files under src"
-            exit 1
-          }
-        fi
-        echo "Found: $SOLUTION"
-        echo "SOLUTION=$SOLUTION" >> "$GITHUB_OUTPUT"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const root = path.join(process.env.GITHUB_WORKSPACE, 'src');
+
+          core.info('Looking for solution');
+
+          const files = fs.readdirSync(root, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile())
+            .map((entry) => `./${path.relative(root, path.join(entry.parentPath, entry.name))}`)
+            .sort();
+
+          const withExtension = (extension) => files.find((file) => file.toLowerCase().endsWith(extension));
+
+          // A .sln is preferred over a .slnx when a repository has both.
+          const solution = withExtension('.sln') || withExtension('.slnx') || '';
+
+          core.info(`Found: ${solution}`);
+          core.setOutput('SOLUTION', solution);
 
     - name: "Dotnet: No solution found"
       if: steps.find_solution.outputs.SOLUTION == ''
