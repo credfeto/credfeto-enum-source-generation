@@ -25,10 +25,6 @@ permissions:
 # from the pull request's merge ref, so a fork can edit it. The enforced controls are the
 # repository or organisation settings that require approval for fork pull request workflows and
 # that stop self-hosted runner groups being used by public repositories or fork pull requests.
-env:
-  HEAD_REF: "${{github.head_ref}}"
-  BASE_REF: "${{github.base_ref}}"
-
 jobs:
   repo-info:
     if: |-
@@ -92,8 +88,8 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            core.info(`Branch: ${process.env.HEAD_REF}`);
-            core.info(`Base Branch: ${process.env.BASE_REF}`);
+            core.info(`Branch: ${process.env.GITHUB_HEAD_REF}`);
+            core.info(`Base Branch: ${process.env.GITHUB_BASE_REF}`);
             core.info(`Repo: ${context.repo.owner}/${context.repo.repo}`);
             core.info(`Owner: ${context.repo.owner}`);
             core.info(`Assignee: ${context.payload.pull_request?.assignee?.login}`);
@@ -106,8 +102,8 @@ jobs:
               .addHeading('Info')
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
-                ['Branch', `${process.env.HEAD_REF}`],
-                ['Base Branch', `${process.env.BASE_REF}`],
+                ['Branch', `${process.env.GITHUB_HEAD_REF}`],
+                ['Base Branch', `${process.env.GITHUB_BASE_REF}`],
                 ['Repo', `${context.repo.owner}/${context.repo.repo}`],
                 ['Owner', `${context.repo.owner}`],
                 ['Assignee', `${context.payload.pull_request?.assignee?.login}`],
