@@ -221,38 +221,30 @@ runs:
   steps:
 
     - name: "Check production-build is valid"
-      shell: bash
-      run: |
-        case "${PRODUCTION_BUILD,,}" in
-          'true'|'false') ;;
-          *)
-            echo "::error::❌ production-build must be 'true' or 'false'"
-            exit 1
-            ;;
-        esac
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         PRODUCTION_BUILD: "${{inputs.production-build}}"
+      with:
+        script: |
+          const productionBuild = (process.env.PRODUCTION_BUILD || '').toLowerCase();
+          if (productionBuild !== 'true' && productionBuild !== 'false') {
+            core.setFailed("❌ production-build must be 'true' or 'false'");
+          }
 
     - name: "Check publish is valid"
-      shell: bash
-      run: |
-        case "${PUBLISH,,}" in
-          'true') ;;
-          'false')
-            # Allocating a build number needs a write token, which an unpublished run must not use.
-            if [ -z "$BUILD_VERSION_INPUT" ]; then
-              echo "::error::❌ build-version must be supplied when publish is 'false'"
-              exit 1
-            fi
-            ;;
-          *)
-            echo "::error::❌ publish must be 'true' or 'false'"
-            exit 1
-            ;;
-        esac
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         PUBLISH: "${{inputs.publish}}"
         BUILD_VERSION_INPUT: "${{inputs.build-version}}"
+      with:
+        script: |
+          const publish = (process.env.PUBLISH || '').toLowerCase();
+          if (publish !== 'true' && publish !== 'false') {
+            core.setFailed("❌ publish must be 'true' or 'false'");
+          } else if (publish === 'false' && !process.env.BUILD_VERSION_INPUT) {
+            // Allocating a build number needs a write token, which an unpublished run must not use.
+            core.setFailed("❌ build-version must be supplied when publish is 'false'");
+          }
 
     - name: "Check Repo Visibility"
       id: visibility
@@ -292,22 +284,7 @@ runs:
 
     - name: "Check file existence"
       id: check_files
-      shell: bash
-      run: |
-        {
-        [[ -d src && -f src/global.json && "$CSPROJ_HASH" != '' ]] && CSPROJ_EXIST=true || CSPROJ_EXIST=false;
-        [[ -d src && -f src/global.json && "$SLN_HASH" != '' ]] && SLN_EXIST=true || SLN_EXIST=false;
-        echo "CSPROJ_EXIST=$CSPROJ_EXIST";
-        echo "SLN_EXIST=$SLN_EXIST";
-        [[ "$CSPROJ_EXIST" == true && "$SLN_EXIST" == true ]] && echo 'DOTNET_EXIST=true' || echo 'DOTNET_EXIST=false';
-        [[ -d db && "$SQL_HASH" != '' ]] && echo 'SQL_EXIST=true' || echo 'SQL_EXIST=false';
-        [[ -d src && -f src/package.json && -f src/package-lock.json && "$NPM_SRC_HASH" != '' ]] && echo 'NPM_EXIST_SRC=true' || echo 'NPM_EXIST_SRC=false';
-        [[ -f package.json && -f package-lock.json && "$NPM_ROOT_HASH" != '' ]] && echo 'NPM_EXIST_ROOT=true' || echo 'NPM_EXIST_ROOT=false';
-        [[ -f Wallet.json ]] && echo 'NPM_SIGNING_EXIST=true' || echo 'NPM_SIGNING_EXIST=false';
-        [[ -f Dockerfile && "$DOCKERFILE_HASH" != '' ]] && echo 'DOCKERFILE_EXIST=true' || echo 'DOCKERFILE_EXIST=false';
-        [[ -f healthcheck && "$HEALTHCHECK_HASH" != '' ]] && echo 'HEALTHCHECK_EXIST=true' || echo 'HEALTHCHECK_EXIST=false';
-        [[ -f cloudformation.json && "$CLOUDFORMATION_HASH" != '' ]] && echo 'CLOUDFORMATION_EXIST=true'  || echo 'CLOUDFORMATION_EXIST=false'
-        } >> "$GITHUB_OUTPUT"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         CSPROJ_HASH: "${{hashFiles('**/*.csproj', '**/*.cs')}}"
         SLN_HASH: "${{hashFiles('**/*.sln', '**/*.slnx')}}"
@@ -317,6 +294,43 @@ runs:
         DOCKERFILE_HASH: "${{hashFiles('Dockerfile')}}"
         HEALTHCHECK_HASH: "${{hashFiles('healthcheck')}}"
         CLOUDFORMATION_HASH: "${{hashFiles('cloudformation.json')}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const workspace = process.env.GITHUB_WORKSPACE;
+          const isType = (relativePath, test) => {
+            try {
+              return test(fs.statSync(path.join(workspace, relativePath)));
+            } catch {
+              return false;
+            }
+          };
+          const isFile = relativePath => isType(relativePath, stats => stats.isFile());
+          const isDirectory = relativePath => isType(relativePath, stats => stats.isDirectory());
+          const hashed = name => process.env[name] !== '';
+
+          const dotnetSource = isDirectory('src') && isFile('src/global.json');
+          const csprojExist = dotnetSource && hashed('CSPROJ_HASH');
+          const slnExist = dotnetSource && hashed('SLN_HASH');
+
+          // Sort order: alphabetical, ascending, case-insensitive
+          const results = {
+            CLOUDFORMATION_EXIST: isFile('cloudformation.json') && hashed('CLOUDFORMATION_HASH'),
+            CSPROJ_EXIST: csprojExist,
+            DOCKERFILE_EXIST: isFile('Dockerfile') && hashed('DOCKERFILE_HASH'),
+            DOTNET_EXIST: csprojExist && slnExist,
+            HEALTHCHECK_EXIST: isFile('healthcheck') && hashed('HEALTHCHECK_HASH'),
+            NPM_EXIST_ROOT: isFile('package.json') && isFile('package-lock.json') && hashed('NPM_ROOT_HASH'),
+            NPM_EXIST_SRC: isFile('src/package.json') && isFile('src/package-lock.json') && hashed('NPM_SRC_HASH'),
+            NPM_SIGNING_EXIST: isFile('Wallet.json'),
+            SLN_EXIST: slnExist,
+            SQL_EXIST: isDirectory('db') && hashed('SQL_HASH'),
+          };
+          for (const [name, value] of Object.entries(results)) {
+            core.setOutput(name, value ? 'true' : 'false');
+          }
 
     - name: "Check Files Results"
       shell: bash
@@ -472,17 +486,18 @@ runs:
         docker-username: "${{inputs.publish == 'true' && inputs.docker-username || ''}}"
         docker-access-token: "${{inputs.publish == 'true' && inputs.docker-access-token || ''}}"
 
-# yamllint disable rule:line-length
     - name: "Check Build Tools Requirements"
       id: build_tools
-      shell: bash
-      run: |
-        [[ "$DOTNET_EXIST" == 'true' || "$NPM_EXIST_SRC" == 'true' || "$NPM_EXIST_ROOT" == 'true' ]] && echo 'BUILD_ENV=true' >> "$GITHUB_OUTPUT" || echo 'BUILD_ENV=false' >> "$GITHUB_OUTPUT"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         DOTNET_EXIST: "${{steps.check_files.outputs.DOTNET_EXIST}}"
         NPM_EXIST_SRC: "${{steps.check_files.outputs.NPM_EXIST_SRC}}"
         NPM_EXIST_ROOT: "${{steps.check_files.outputs.NPM_EXIST_ROOT}}"
-# yamllint enable rule:line-length
+      with:
+        script: |
+          // Sort order: alphabetical, ascending, case-insensitive
+          const buildEnv = ['DOTNET_EXIST', 'NPM_EXIST_ROOT', 'NPM_EXIST_SRC'].some(name => process.env[name] === 'true');
+          core.setOutput('BUILD_ENV', buildEnv ? 'true' : 'false');
 
     - name: "Get Unique Build Number"
       if: inputs.build-version == ''
@@ -492,15 +507,19 @@ runs:
 
     - name: "Use Allocated Build Number"
       if: inputs.build-version != ''
-      shell: bash
-      run: |
-        case "$BUILD_VERSION_INPUT" in
-          *$'\n'*|*$'\r'*) echo "::error::❌ build-version must not contain newlines"; exit 1;;
-        esac
-        echo "BUILD_VERSION=$BUILD_VERSION_INPUT" >> "$GITHUB_ENV"
-        echo "::notice::Using allocated build version: ${BUILD_VERSION_INPUT//[$'\r\n']/ }"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         BUILD_VERSION_INPUT: "${{inputs.build-version}}"
+      with:
+        script: |
+          const buildVersion = process.env.BUILD_VERSION_INPUT;
+          if (/[\r\n]/.test(buildVersion)) {
+            core.setFailed('❌ build-version must not contain newlines');
+            return;
+          }
+
+          core.exportVariable('BUILD_VERSION', buildVersion);
+          core.notice(`Using allocated build version: ${buildVersion}`);
 
     - name: "Find Pull Request for branch"
       id: find_pull_request
@@ -584,18 +603,20 @@ runs:
     - name: "Read Release Notes"
       id: release_notes
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
-      shell: bash
-      working-directory: "${{github.workspace}}"
-      run: |
-        if [ -f RELEASE_NOTES.md ]; then
-          delim="RELEASE_NOTES_EOF_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-          {
-            echo "RELEASE_NOTES<<$delim"
-            cat RELEASE_NOTES.md
-            echo
-            echo "$delim"
-          } >> "$GITHUB_OUTPUT"
-        fi
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          const releaseNotesPath = path.join(process.env.GITHUB_WORKSPACE, 'RELEASE_NOTES.md');
+          if (!fs.existsSync(releaseNotesPath)) {
+            core.info('ℹ️ RELEASE_NOTES.md not found, no release notes to read');
+            return;
+          }
+
+          // core.setOutput writes a random multi-line delimiter itself, so the notes cannot end the output early.
+          core.setOutput('RELEASE_NOTES', `${fs.readFileSync(releaseNotesPath, 'utf8')}\n`);
 
     ############################################################################################################
     # DOTNET BUILD
