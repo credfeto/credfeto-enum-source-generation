@@ -144,19 +144,28 @@ jobs:
           github.actor != 'dependabot[bot]' &&
           !startsWith(github.head_ref, 'dependabot/') &&
           steps.visibility.outputs.is-template != 'true'
-        shell: bash
-        run: |
-          diff_output=$(git diff --exit-code --no-patch --merge-base "origin/${BASE_REF}" CHANGELOG.md 2>&1) && diff_exit=0 || diff_exit=$?
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { execFileSync } = require('child_process');
 
-          case "${diff_exit}" in
-            0|1)
-              echo "CHANGES=${diff_exit}" >> "$GITHUB_ENV"
-              ;;
-            *)
-              echo "::error::❌ git diff against origin/${BASE_REF//[$'\r\n']/ } failed (exit ${diff_exit}): ${diff_output//[$'\r\n']/ }"
-              exit "${diff_exit}"
-              ;;
-          esac
+            const baseRef = process.env.BASE_REF;
+            // git diff --exit-code exits 0 when CHANGELOG.md is unchanged and 1 when it changed; anything else is an error.
+            try {
+              execFileSync('git', ['diff', '--exit-code', '--no-patch', '--merge-base', `origin/${baseRef}`, 'CHANGELOG.md'], {
+                cwd: process.env.GITHUB_WORKSPACE,
+                stdio: ['ignore', 'pipe', 'pipe'],
+              });
+              core.exportVariable('CHANGES', '0');
+            } catch (error) {
+              if (error.status === 1) {
+                core.exportVariable('CHANGES', '1');
+                return;
+              }
+
+              const output = `${error.stdout ?? ''}${error.stderr ?? ''}`.trim() || error.message;
+              core.setFailed(`❌ git diff against origin/${baseRef} failed (exit ${error.status ?? 'unknown'}): ${output}`);
+            }
 
       - name: "Report unchanged"
         if: |-
@@ -283,41 +292,52 @@ jobs:
 
       - name: "Check Unreleased is headings only"
         if: steps.visibility.outputs.is-template == 'true'
-        shell: bash
-        run: |
-          # Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
-          print_untrusted() {
-            local token
-            token=$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
-            echo "::stop-commands::$token"
-            printf '%s\n' "$1"
-            echo "::$token::"
-          }
-
-          output=$(timeout 10m dotnet tool run --allow-roll-forward changelog --changelog "$CHANGELOG_FILE" --un-released 2>"$CHANGELOG_STDERR_FILE") || {
-            print_untrusted "$output"$'\n'"$(cat "$CHANGELOG_STDERR_FILE")"
-            echo "::error::❌ Changelog tool failed to read the [Unreleased] section"
-            exit 1
-          }
-
-          if ! grep -qxF 'Unreleased Content:' <<< "$output"; then
-            print_untrusted "$output"
-            echo "::error::❌ Changelog tool output has no 'Unreleased Content:' line"
-            exit 1
-          fi
-
-          content=$(sed '0,/^Unreleased Content:$/d' <<< "$output" | grep -v '^[[:space:]]*$' || true)
-          if [ -n "$content" ]; then
-            print_untrusted "$content"
-            echo "::error::❌ Template changelog [Unreleased] section must contain headings only"
-            exit 1
-          fi
-
-          echo "✅ Template changelog [Unreleased] section contains headings only"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHANGELOG_FILE: "${{github.workspace}}/CHANGELOG.md"
-          CHANGELOG_STDERR_FILE: "${{runner.temp}}/changelog-unreleased-stderr.txt"
           TMP: "${{runner.temp}}"
+        with:
+          script: |
+            const crypto = require('crypto');
+            const { execFileSync } = require('child_process');
+
+            // Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
+            const printUntrusted = text => {
+              const token = crypto.randomBytes(32).toString('hex');
+              process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
+            };
+
+            let output;
+            try {
+              // The output is captured, never echoed live, and the run is stopped after 10 minutes.
+              output = execFileSync(
+                'dotnet',
+                ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
+                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 },
+              );
+            } catch (error) {
+              printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
+              const reason = error.code === 'ETIMEDOUT' ? ' (timed out after 10 minutes)' : '';
+              core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
+              return;
+            }
+
+            const lines = output.replace(/\n+$/, '').split('\n');
+            const marker = lines.indexOf('Unreleased Content:');
+            if (marker === -1) {
+              printUntrusted(output);
+              core.setFailed("❌ Changelog tool output has no 'Unreleased Content:' line");
+              return;
+            }
+
+            const content = lines.slice(marker + 1).filter(line => !/^[ \t\n\v\f\r]*$/.test(line));
+            if (content.length !== 0) {
+              printUntrusted(content.join('\n'));
+              core.setFailed('❌ Template changelog [Unreleased] section must contain headings only');
+              return;
+            }
+
+            core.info('✅ Template changelog [Unreleased] section contains headings only');
 
   # @@required: merge
   changelog-has-no-placeholders:
@@ -362,47 +382,61 @@ jobs:
           tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Unreleased has no placeholders"
-        shell: bash
-        run: |
-          # Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
-          print_untrusted() {
-            local token
-            token=$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
-            echo "::stop-commands::$token"
-            printf '%s\n' "$1"
-            echo "::$token::"
-          }
-
-          output=$(timeout 10m dotnet tool run --allow-roll-forward changelog --changelog "$CHANGELOG_FILE" --un-released 2>"$CHANGELOG_STDERR_FILE") || {
-            print_untrusted "$output"$'\n'"$(cat "$CHANGELOG_STDERR_FILE")"
-            echo "::error::❌ Changelog tool failed to read the [Unreleased] section"
-            exit 1
-          }
-
-          if ! grep -qxF 'Unreleased Content:' <<< "$output"; then
-            print_untrusted "$output"
-            echo "::error::❌ Changelog tool output has no 'Unreleased Content:' line"
-            exit 1
-          fi
-
-          # A bullet (-, *, +, 1. or 1)) whose first word is TBD, optionally wrapped in emphasis, backticks, brackets or parentheses.
-          bullet_tbd="^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*[*_\`[(]*TBD[]*_\`)]*([^[:alnum:]_]|\$)"
-          # A bullet that is only TODO or WIP (same wrappers), or that word followed by ':' or ' - ', so real entries such as
-          # 'TODO list support' or 'WIP-limit setting' are not placeholders.
-          bullet_todo_wip="^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*[*_\`[(]*(TODO|WIP)[]*_\`)]*([[:space:]]*\$|:| - )"
-          finalize_tbd='TBD - to be finalized after review'
-          placeholders=$(sed '0,/^Unreleased Content:$/d' <<< "$output" | grep -iE -e "$bullet_tbd" -e "$bullet_todo_wip" -e "$finalize_tbd" || true)
-          if [ -n "$placeholders" ]; then
-            print_untrusted "$placeholders"
-            echo "::error::❌ Contains placeholder content"
-            exit 1
-          fi
-
-          echo "✅ Changelog [Unreleased] section contains no placeholder content"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CHANGELOG_FILE: "${{github.workspace}}/CHANGELOG.md"
-          CHANGELOG_STDERR_FILE: "${{runner.temp}}/changelog-unreleased-stderr.txt"
           TMP: "${{runner.temp}}"
+        with:
+          script: |
+            const crypto = require('crypto');
+            const { execFileSync } = require('child_process');
+
+            // Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
+            const printUntrusted = text => {
+              const token = crypto.randomBytes(32).toString('hex');
+              process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
+            };
+
+            let output;
+            try {
+              // The output is captured, never echoed live, and the run is stopped after 10 minutes.
+              output = execFileSync(
+                'dotnet',
+                ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
+                { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 },
+              );
+            } catch (error) {
+              printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
+              const reason = error.code === 'ETIMEDOUT' ? ' (timed out after 10 minutes)' : '';
+              core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
+              return;
+            }
+
+            const lines = output.replace(/\n+$/, '').split('\n');
+            const marker = lines.indexOf('Unreleased Content:');
+            if (marker === -1) {
+              printUntrusted(output);
+              core.setFailed("❌ Changelog tool output has no 'Unreleased Content:' line");
+              return;
+            }
+
+            // Sort order: the bullet patterns first, then the literal review placeholder
+            const placeholderPatterns = [
+              // A bullet (-, *, +, 1. or 1)) whose first word is TBD, optionally wrapped in emphasis, backticks, brackets or parentheses.
+              /^[ \t\n\v\f\r]*([-*+]|[0-9]+[.)])[ \t\n\v\f\r]*[*_`[(]*TBD[\]*_`)]*([^\p{L}\p{Nd}_]|$)/iu,
+              // A bullet that is only TODO or WIP (same wrappers), or that word followed by ':' or ' - ', so real entries such as
+              // 'TODO list support' or 'WIP-limit setting' are not placeholders.
+              /^[ \t\n\v\f\r]*([-*+]|[0-9]+[.)])[ \t\n\v\f\r]*[*_`[(]*(TODO|WIP)[\]*_`)]*([ \t\n\v\f\r]*$|:| - )/iu,
+              /TBD - to be finalized after review/iu,
+            ];
+            const placeholders = lines.slice(marker + 1).filter(line => placeholderPatterns.some(pattern => pattern.test(line)));
+            if (placeholders.length !== 0) {
+              printUntrusted(placeholders.join('\n'));
+              core.setFailed('❌ Contains placeholder content');
+              return;
+            }
+
+            core.info('✅ Changelog [Unreleased] section contains no placeholder content');
 
   # @@required: merge
   does-not-contain-secrets:
@@ -609,34 +643,56 @@ jobs:
           fetch-depth: 1
 
       - name: "Check for privileged pull request trigger"
-        shell: bash
-        run: |
-          # Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
-          print_untrusted() {
-            local token
-            token=$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
-            echo "::stop-commands::$token"
-            printf '%s\n' "$1"
-            echo "::$token::"
-          }
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const crypto = require('crypto');
+            const fs = require('fs');
+            const path = require('path');
 
-          matches=$(grep -rnE 'pull_request[_]target' .github/workflows 2>&1) && grep_exit=0 || grep_exit=$?
+            // Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
+            const printUntrusted = text => {
+              const token = crypto.randomBytes(32).toString('hex');
+              process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
+            };
 
-          case "${grep_exit}" in
-            0)
-              print_untrusted "$matches"
-              echo "::error::❌ Workflows must not use the privileged pull request trigger; use pull_request and, for forks, workflow_run"
-              exit 1
-              ;;
-            1)
-              echo "✅ No workflow uses the privileged pull request trigger"
-              ;;
-            *)
-              print_untrusted "$matches"
-              echo "::error::❌ Searching .github/workflows failed (exit ${grep_exit})"
-              exit "${grep_exit}"
-              ;;
-          esac
+            // The [_] keeps this file's own pattern from matching itself.
+            const privilegedTrigger = /pull_request[_]target/;
+            const workflowsFolder = '.github/workflows';
+
+            // Lists every regular file below the folder, skipping symbolic links as grep -r does.
+            const listFiles = folder =>
+              fs.readdirSync(path.join(process.env.GITHUB_WORKSPACE, folder), { withFileTypes: true })
+                .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+                .flatMap(entry => {
+                  const relative = `${folder}/${entry.name}`;
+                  if (entry.isDirectory()) {
+                    return listFiles(relative);
+                  }
+
+                  return entry.isFile() ? [relative] : [];
+                });
+
+            let matches;
+            try {
+              matches = listFiles(workflowsFolder).flatMap(file =>
+                fs.readFileSync(path.join(process.env.GITHUB_WORKSPACE, file), 'utf8')
+                  .split('\n')
+                  .flatMap((line, index) => (privilegedTrigger.test(line) ? [`${file}:${index + 1}:${line}`] : [])),
+              );
+            } catch (error) {
+              printUntrusted(error.message);
+              core.setFailed(`❌ Searching ${workflowsFolder} failed`);
+              return;
+            }
+
+            if (matches.length !== 0) {
+              printUntrusted(matches.join('\n'));
+              core.setFailed('❌ Workflows must not use the privileged pull request trigger; use pull_request and, for forks, workflow_run');
+              return;
+            }
+
+            core.info('✅ No workflow uses the privileged pull request trigger');
 
   # @@required: merge
   dependency-review:
