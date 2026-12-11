@@ -94,18 +94,26 @@ jobs:
       # its arguments, one bracketed per line, followed by a separator line, and succeeds so the dotnet-tool
       # action's retry loop never waits.
       - name: "Install stub dotnet"
-        shell: bash
-        run: |
-          STUB_DIR="$RUNNER_TEMP/stub-dotnet"
-          mkdir -p "$STUB_DIR"
-          cat > "$STUB_DIR/dotnet" <<'STUB'
-          #!/usr/bin/env bash
-          printf '[%s]\n' "$@" >> "$RUNNER_TEMP/dotnet-calls.txt"
-          echo '---' >> "$RUNNER_TEMP/dotnet-calls.txt"
-          STUB
-          chmod +x "$STUB_DIR/dotnet"
-          : > "$RUNNER_TEMP/dotnet-calls.txt"
-          echo "$STUB_DIR" >> "$GITHUB_PATH"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const stubDir = path.join(process.env.RUNNER_TEMP, 'stub-dotnet');
+            fs.mkdirSync(stubDir, { recursive: true });
+            // The stub stands in for the dotnet executable, so it is itself a shell script that records each call's arguments.
+            // Sort order: the stub script's line order
+            const stub = [
+              '#!/usr/bin/env bash',
+              'printf \'[%s]\\n\' "$@" >> "$RUNNER_TEMP/dotnet-calls.txt"',
+              'echo \'---\' >> "$RUNNER_TEMP/dotnet-calls.txt"',
+              '',
+            ].join('\n');
+            fs.writeFileSync(path.join(stubDir, 'dotnet'), stub, { mode: 0o755 });
+            fs.chmodSync(path.join(stubDir, 'dotnet'), 0o755);
+            fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'dotnet-calls.txt'), '');
+            core.addPath(stubDir);
 
       - name: "Omitted version installs the latest"
         uses: ./.github/actions/dotnet-tool
@@ -198,49 +206,61 @@ jobs:
           tool-arguments: "push dist"
 
       - name: "Assert arguments reached dotnet as expected"
-        shell: bash
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ONE_LINE_OUTCOME: "${{steps.one-line.outcome}}"
           ONE_LINE_PLAIN_OUTCOME: "${{steps.one-line-plain.outcome}}"
-        run: |
-          status=0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
 
-          if [ "${ONE_LINE_OUTCOME}" != "failure" ]; then
-            echo "::error::❌ One-line multi-token tool-arguments was not rejected (outcome: ${ONE_LINE_OUTCOME//[$'\r\n']/ })"
-            status=1
-          fi
+            let failed = false;
 
-          if [ "${ONE_LINE_PLAIN_OUTCOME}" != "failure" ]; then
-            echo "::error::❌ One-line tool-arguments 'push dist' was not rejected (outcome: ${ONE_LINE_PLAIN_OUTCOME//[$'\r\n']/ })"
-            status=1
-          fi
+            // Sort order: the order the one-line steps run in
+            const rejections = [
+              { outcome: process.env.ONE_LINE_OUTCOME, message: 'One-line multi-token tool-arguments was not rejected' },
+              { outcome: process.env.ONE_LINE_PLAIN_OUTCOME, message: "One-line tool-arguments 'push dist' was not rejected" },
+            ];
+            for (const rejection of rejections.filter(r => r.outcome !== 'failure')) {
+              core.error(`❌ ${rejection.message} (outcome: ${rejection.outcome})`);
+              failed = true;
+            }
 
-          EXPECTED="$RUNNER_TEMP/dotnet-calls-expected.txt"
-          printf '%s\n' \
-            '[tool]' '[install]' '[--local]' '[Example.Omitted]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.Empty]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.Blank]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.Latest]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.LatestUpper]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.LatestPadded]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.Pinned]' '[--version]' '[1.2.3]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[install]' '[--local]' '[Example.PinnedPadded]' '[--version]' '[1.2.3]' \
-            '[--create-manifest-if-needed]' '[--ignore-failed-sources]' '[--verbosity]' '[diag]' '---' \
-            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[-f]' '[CHANGELOG.md]' '[--lint]' '---' \
-            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[--lint]' '---' \
-            '[tool]' '[run]' '[--allow-roll-forward]' '[changelog]' '[db folder]' '---' \
-            > "$EXPECTED"
+            const install = (name, ...version) => [
+              'tool', 'install', '--local', name, ...version,
+              '--create-manifest-if-needed', '--ignore-failed-sources', '--verbosity', 'diag',
+            ];
+            const run = (...args) => ['tool', 'run', '--allow-roll-forward', 'changelog', ...args];
 
-          if ! diff -u "$EXPECTED" "$RUNNER_TEMP/dotnet-calls.txt"; then
-            echo "::error::❌ dotnet was not called with the expected arguments"
-            status=1
-          fi
+            // Sort order: the order the steps under test call dotnet in
+            const expectedCalls = [
+              install('Example.Omitted'),
+              install('Example.Empty'),
+              install('Example.Blank'),
+              install('Example.Latest'),
+              install('Example.LatestUpper'),
+              install('Example.LatestPadded'),
+              install('Example.Pinned', '--version', '1.2.3'),
+              install('Example.PinnedPadded', '--version', '1.2.3'),
+              run('-f', 'CHANGELOG.md', '--lint'),
+              run('--lint'),
+              run('db folder'),
+            ];
+            const expected = expectedCalls.flatMap(call => [...call.map(arg => `[${arg}]`), '---']);
+            const actual = fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'dotnet-calls.txt'), 'utf8').replace(/\n$/, '').split('\n');
 
-          exit "${status}"
+            const mismatch = expected.length !== actual.length || expected.some((line, index) => line !== actual[index]);
+            if (mismatch) {
+              core.info(`Expected:\n${expected.join('\n')}`);
+              core.info(`Actual:\n${actual.join('\n')}`);
+              core.error('❌ dotnet was not called with the expected arguments');
+              failed = true;
+            }
+
+            if (failed) {
+              core.setFailed('❌ The dotnet-tool and dotnet-tool-run actions did not behave as expected');
+              return;
+            }
+
+            core.info('✅ Arguments reached dotnet as expected');
