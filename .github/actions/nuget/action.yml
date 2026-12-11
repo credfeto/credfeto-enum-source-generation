@@ -28,81 +28,7 @@ runs:
   steps:
 
     - name: "Dotnet: Build NuGet Config"
-      shell: bash
-      run: |
-        # Repository variables can be saved with stray whitespace; a blank value must count as unset so a blank cache falls back to its feed.
-        # Sort order: matches the URL validation loop below (each cache before its feed)
-        for feed_variable in \
-            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE \
-            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE \
-            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE \
-            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE; do
-          feed_url="${!feed_variable}"
-          feed_url="${feed_url#"${feed_url%%[![:space:]]*}"}"
-          feed_url="${feed_url%"${feed_url##*[![:space:]]}"}"
-          printf -v "$feed_variable" '%s' "$feed_url"
-        done
-
-        # Feed URLs are written into XML attributes, so reject anything that could break out of one.
-        feed_url_pattern='^https?://[^[:space:]"'\''<>&]+$'
-        for feed_variable in \
-            NUGET_PUBLIC_RESTORE_FEED_CACHE \
-            NUGET_PUBLIC_RESTORE_FEED \
-            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE \
-            NUGET_ADDITIONAL_RESTORE_FEED_RELEASE \
-            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE \
-            NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE; do
-          feed_url="${!feed_variable}"
-          if [ -n "$feed_url" ] && [[ ! "$feed_url" =~ $feed_url_pattern ]]; then
-            echo "::error::❌ $feed_variable must be an http(s) URL without whitespace, quotes, '<', '>' or '&'"
-            exit 1
-          fi
-        done
-
-        # Conf settings
-        NUGET_CONF_DIR="$HOME/.nuget/NuGet"
-        NUGET_CONF_FILE="$HOME/.nuget/NuGet/NuGet.Config"
-
-        [ -d "$NUGET_CONF_DIR" ] || mkdir -p "$NUGET_CONF_DIR"
-        echo "NuGet.Config: $NUGET_CONF_FILE"
-
-        NAMES=()
-        URLS=()
-
-        add_nuget_feed() {
-          local cache_value="$1" feed_value="$2" feed_label="$3"
-          if [ -n "$cache_value" ]; then
-            echo "Adding Cached ${feed_label} feed"
-            NAMES+=("Cache: ${feed_label}")
-            URLS+=("$cache_value")
-          elif [ -n "$feed_value" ]; then
-            echo "Adding ${feed_label} feed"
-            NAMES+=("$feed_label")
-            URLS+=("$feed_value")
-          else
-            echo "No ${feed_label} feed"
-          fi
-        }
-
-        add_nuget_feed "$NUGET_PUBLIC_RESTORE_FEED_CACHE" "$NUGET_PUBLIC_RESTORE_FEED" "nuget.org"
-        add_nuget_feed "$NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE" "$NUGET_ADDITIONAL_RESTORE_FEED_RELEASE" "Additional: Release"
-        add_nuget_feed "$NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE" "$NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE" "Additional: Pre-Release"
-
-        {
-          echo "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
-          echo "<configuration>"
-          echo "  <packageSources>"
-          echo "    <clear />"
-          for index in "${!NAMES[@]}"; do
-            NAME=${NAMES[$index]}
-            URL=${URLS[$index]}
-            echo "    <add key=\"$NAME\" value=\"$URL\" protocolVersion=\"3\" />"
-          done
-          echo "  </packageSources>"
-          echo "</configuration>"
-        } > "$NUGET_CONF_FILE"
-
-        cat "$NUGET_CONF_FILE"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NUGET_PUBLIC_RESTORE_FEED_CACHE: "${{inputs.nuget-public-restore-feed-cache}}"
         NUGET_PUBLIC_RESTORE_FEED: "${{inputs.nuget-public-restore-feed}}"
@@ -110,6 +36,88 @@ runs:
         NUGET_ADDITIONAL_RESTORE_FEED_RELEASE: "${{inputs.nuget-additional-restore-feed-release}}"
         NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE: "${{inputs.nuget-additional-restore-feed-prerelease-cache}}"
         NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE: "${{inputs.nuget-additional-restore-feed-prerelease}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          // Repository variables can be saved with stray whitespace; a blank value must count as unset so a blank cache falls back to its feed.
+          // Sort order: matches the URL validation list below (each cache before its feed)
+          const trimmedVariables = new Set([
+            'NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_RELEASE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE',
+          ]);
+
+          // Sort order: feed order in NuGet.Config (each cache before its feed)
+          const feedVariables = [
+            'NUGET_PUBLIC_RESTORE_FEED_CACHE',
+            'NUGET_PUBLIC_RESTORE_FEED',
+            'NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_RELEASE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE',
+            'NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE',
+          ];
+
+          const feedUrls = Object.fromEntries(feedVariables.map((name) => {
+            const value = process.env[name] || '';
+            return [name, trimmedVariables.has(name) ? value.trim() : value];
+          }));
+
+          // Feed URLs are written into XML attributes, so reject anything that could break out of one.
+          const feedUrlPattern = /^https?:\/\/[^\s"'<>&]+$/;
+          const invalid = feedVariables.find((name) => feedUrls[name] !== '' && !feedUrlPattern.test(feedUrls[name]));
+          if (invalid) {
+            core.setFailed(`❌ ${invalid} must be an http(s) URL without whitespace, quotes, '<', '>' or '&'`);
+            return;
+          }
+
+          const confDir = path.join(os.homedir(), '.nuget', 'NuGet');
+          const confFile = path.join(confDir, 'NuGet.Config');
+
+          fs.mkdirSync(confDir, { recursive: true });
+          core.info(`NuGet.Config: ${confFile}`);
+
+          const selectFeed = (cacheValue, feedValue, label) => {
+            if (cacheValue !== '') {
+              core.info(`Adding Cached ${label} feed`);
+              return [{ name: `Cache: ${label}`, url: cacheValue }];
+            }
+            if (feedValue !== '') {
+              core.info(`Adding ${label} feed`);
+              return [{ name: label, url: feedValue }];
+            }
+            core.info(`No ${label} feed`);
+            return [];
+          };
+
+          // Sort order: feed order in NuGet.Config
+          const feeds = [
+            ...selectFeed(feedUrls.NUGET_PUBLIC_RESTORE_FEED_CACHE, feedUrls.NUGET_PUBLIC_RESTORE_FEED, 'nuget.org'),
+            ...selectFeed(feedUrls.NUGET_ADDITIONAL_RESTORE_FEED_RELEASE_CACHE, feedUrls.NUGET_ADDITIONAL_RESTORE_FEED_RELEASE, 'Additional: Release'),
+            ...selectFeed(
+              feedUrls.NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE_CACHE,
+              feedUrls.NUGET_ADDITIONAL_RESTORE_FEED_PRERELEASE,
+              'Additional: Pre-Release'),
+          ];
+
+          // Sort order: document order of NuGet.Config
+          const config = [
+            '<?xml version="1.0" encoding="utf-8"?>',
+            '<configuration>',
+            '  <packageSources>',
+            '    <clear />',
+            ...feeds.map((feed) => `    <add key="${feed.name}" value="${feed.url}" protocolVersion="3" />`),
+            '  </packageSources>',
+            '</configuration>',
+            '',
+          ].join('\n');
+
+          fs.writeFileSync(confFile, config);
+
+          core.info(config);
 
     - name: "Dotnet: Show sources (After)"
       shell: bash
