@@ -210,10 +210,11 @@ runs:
           core.info(`✅ Created issue #${issue.number}`);
           core.notice(`New issue: ${issue.html_url}`);
 
+          const workspacePrefix = process.env.GITHUB_WORKSPACE + '/';
           const planSteps = outdated.map(({ action, current, latest, files: refFiles }) =>
             [
               `- \`${action}\`: \`${current}\` -> \`${latest}\``,
-              ...refFiles.map(f => `  - \`${f.replace(process.env.GITHUB_WORKSPACE + '/', '')}\``),
+              ...refFiles.map(f => `  - \`${f.replace(workspacePrefix, '')}\``),
             ].join('\n')
           );
           const planBody = [
