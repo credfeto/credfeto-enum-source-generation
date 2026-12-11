@@ -82,17 +82,24 @@ runs:
             return entry.isFile() && entry.name.toLowerCase().endsWith('.csproj') ? [full] : [];
           });
 
+          // matchAll clones the pattern, so sharing one compiled global regex across files is safe.
+          const propertyPattern = name => new RegExp(`<${name}(?:\\s[^>]*)?>([^<]*)</${name}\\s*>`, 'gi');
+          const outputTypePattern = propertyPattern('OutputType');
+          const isPublishablePattern = propertyPattern('IsPublishable');
+          const isToolPattern = propertyPattern('IsTool');
+          const packAsToolPattern = propertyPattern('PackAsTool');
+
           // Only properties written in the project file itself count: Directory.Build.props and conditions are not evaluated.
-          const hasProperty = (content, name, value) =>
-            [...content.matchAll(new RegExp(`<${name}(?:\\s[^>]*)?>([^<]*)</${name}\\s*>`, 'gi'))]
+          const hasProperty = (content, pattern, value) =>
+            [...content.matchAll(pattern)]
               .some(match => match[1].trim().toLowerCase() === value);
 
           const isPublishable = file => {
             const content = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
-            return hasProperty(content, 'OutputType', 'exe') &&
-              hasProperty(content, 'IsPublishable', 'true') &&
-              !hasProperty(content, 'IsTool', 'true') &&
-              !hasProperty(content, 'PackAsTool', 'true');
+            return hasProperty(content, outputTypePattern, 'exe') &&
+              hasProperty(content, isPublishablePattern, 'true') &&
+              !hasProperty(content, isToolPattern, 'true') &&
+              !hasProperty(content, packAsToolPattern, 'true');
           };
 
           const srcDir = path.join(workspace, 'src');
