@@ -1,5 +1,5 @@
---- # Tests how the dotnet-tool action passes tool-version and how the dotnet-tool-run action splits tool-arguments,
-# using a stub dotnet that records its arguments
+--- # Tests how the dotnet-tool action passes tool-version and how the dotnet-tool-run action splits tool-arguments
+# and checks timeout-minutes, using a stub dotnet that records its arguments
 # Maintain in repo: funfair-server-template
 name: "Repo: Test dotnet-tool and dotnet-tool-run actions"
 on:
@@ -187,6 +187,24 @@ jobs:
           tool-arguments: "db folder"
           single-argument: "true"
 
+      - name: "Padded timeout-minutes is accepted"
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: "--check-insert"
+          timeout-minutes: " 20 "
+
+      - name: "Zero timeout-minutes is rejected"
+        id: zero-timeout
+        continue-on-error: true
+        uses: ./.github/actions/dotnet-tool-run
+        with:
+          working-directory: "${{github.workspace}}"
+          tool-name: "changelog"
+          tool-arguments: "--lint"
+          timeout-minutes: "0"
+
       - name: "One-line multi-token arguments are rejected"
         id: one-line
         continue-on-error: true
@@ -210,6 +228,7 @@ jobs:
         env:
           ONE_LINE_OUTCOME: "${{steps.one-line.outcome}}"
           ONE_LINE_PLAIN_OUTCOME: "${{steps.one-line-plain.outcome}}"
+          ZERO_TIMEOUT_OUTCOME: "${{steps.zero-timeout.outcome}}"
         with:
           script: |
             const fs = require('fs');
@@ -217,8 +236,9 @@ jobs:
 
             let failed = false;
 
-            // Sort order: the order the one-line steps run in
+            // Sort order: the order the rejected steps run in
             const rejections = [
+              { outcome: process.env.ZERO_TIMEOUT_OUTCOME, message: "timeout-minutes '0' was not rejected" },
               { outcome: process.env.ONE_LINE_OUTCOME, message: 'One-line multi-token tool-arguments was not rejected' },
               { outcome: process.env.ONE_LINE_PLAIN_OUTCOME, message: "One-line tool-arguments 'push dist' was not rejected" },
             ];
@@ -246,6 +266,7 @@ jobs:
               run('-f', 'CHANGELOG.md', '--lint'),
               run('--lint'),
               run('db folder'),
+              run('--check-insert'),
             ];
             const expected = expectedCalls.flatMap(call => [...call.map(arg => `[${arg}]`), '---']);
             const actual = fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'dotnet-calls.txt'), 'utf8').replace(/\n$/, '').split('\n');
