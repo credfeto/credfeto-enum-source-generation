@@ -109,100 +109,203 @@ jobs:
 
       - name: "Get latest available dotnet version"
         id: latest-dotnet-version
-        shell: bash
-        run: |
-          LATEST=$(curl \
-            --max-time 120 \
-            --retry 5 \
-            --retry-delay 0 \
-            --retry-max-time 600 \
-            -sS \
-            -L \
-            -f \
-            https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json |
-            jq -re '
-              ."releases-index"
-              | map(select(."support-phase" == "active"))
-              | sort_by(."channel-version" | split(".") | map(tonumber))
-              | last
-              | ."latest-sdk"
-            ') || {
-            echo "::error::❌ Failed to download releases-index.json or read the latest active .NET SDK version from it"
-            exit 1
-          }
-          if [[ -z "$LATEST" || "$LATEST" == "null" ]]; then
-            echo "::error::❌ Failed to determine latest active .NET SDK version from releases-index.json"
-            exit 1
-          fi
-          CURRENT_VER=$(jq -re '.sdk.version' src/global.json) || {
-            echo "::error::❌ Failed to read sdk.version from src/global.json (file missing, invalid JSON, or sdk.version missing or null)"
-            exit 1
-          }
-          case "$CURRENT_VER" in
-            *$'\n'*|*$'\r'*) echo "::error::❌ src/global.json sdk.version must not contain newlines"; exit 1;;
-          esac
-          echo "Latest available SDK: ${LATEST//[$'\r\n']/ } (current: $CURRENT_VER)"
-          if [[ ! "$LATEST" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]]; then
-            echo "::error::❌ Latest SDK version from releases-index.json must be MAJOR.MINOR.PATCH[-PRERELEASE]"
-            exit 1
-          fi
-          {
-            echo "LATEST_RELEASE_VERSION=$LATEST"
-            echo "CURRENT_VERSION=$CURRENT_VER"
-          } >> "$GITHUB_OUTPUT"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const releasesIndexUrl = 'https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json';
+            // One attempt plus five retries, each capped at 120 seconds, all within 600 seconds.
+            const attempts = 6;
+            const retryDeadline = Date.now() + 600000;
+
+            const downloadReleasesIndex = async () => {
+              let lastError = new Error('no download attempt was made');
+              for (let attempt = 1; attempt <= attempts && Date.now() < retryDeadline; attempt++) {
+                try {
+                  const response = await fetch(releasesIndexUrl, { signal: AbortSignal.timeout(120000) });
+                  if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                  }
+
+                  return await response.json();
+                } catch (error) {
+                  lastError = error;
+                  core.info(`⚠️ Attempt ${attempt} to download releases-index.json failed: ${error.message}`);
+                }
+              }
+
+              throw lastError;
+            };
+
+            const channelParts = release => String(release['channel-version']).split('.').map(Number);
+            const compareChannels = (a, b) => {
+              const aParts = channelParts(a);
+              const bParts = channelParts(b);
+              for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
+                if (aParts[i] !== bParts[i]) {
+                  return aParts[i] - bParts[i];
+                }
+              }
+
+              return aParts.length - bParts.length;
+            };
+
+            let latest;
+            try {
+              const releasesIndex = await downloadReleasesIndex();
+              const active = releasesIndex['releases-index']
+                .filter(release => release['support-phase'] === 'active')
+                .sort(compareChannels);
+              latest = active.length === 0 ? undefined : active[active.length - 1]['latest-sdk'];
+            } catch (error) {
+              core.setFailed(`❌ Failed to download releases-index.json or read the latest active .NET SDK version from it: ${error.message}`);
+              return;
+            }
+
+            if (typeof latest !== 'string' || latest === '') {
+              core.setFailed('❌ Failed to determine latest active .NET SDK version from releases-index.json');
+              return;
+            }
+
+            let current;
+            try {
+              const globalJson = JSON.parse(fs.readFileSync(path.join(process.env.GITHUB_WORKSPACE, 'src', 'global.json'), 'utf8'));
+              current = globalJson?.sdk?.version;
+            } catch {
+              current = undefined;
+            }
+
+            if (typeof current !== 'string') {
+              core.setFailed('❌ Failed to read sdk.version from src/global.json (file missing, invalid JSON, or sdk.version missing or null)');
+              return;
+            }
+
+            if (/[\r\n]/.test(current)) {
+              core.setFailed('❌ src/global.json sdk.version must not contain newlines');
+              return;
+            }
+
+            // Validate before logging, so a malformed value from the download is never written to the log.
+            if (!/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$/.test(latest)) {
+              core.setFailed('❌ Latest SDK version from releases-index.json must be MAJOR.MINOR.PATCH[-PRERELEASE]');
+              return;
+            }
+
+            core.info(`Latest available SDK: ${latest} (current: ${current})`);
+
+            core.setOutput('LATEST_RELEASE_VERSION', latest);
+            core.setOutput('CURRENT_VERSION', current);
 
       - name: "Check if Latest is newer than the current defined"
         id: upgrade_check
-        shell: bash
-        run: |
-          export LC_ALL=C
-          # semver precedence: sort -V ranks a prerelease (11.0.100-rc.3) above its release (11.0.100)
-          semver_gt() {
-            local a="$1" b="$2" a_core b_core a_pre="" b_pre="" x y i
-            local -a ap bp
-            a_core="${a%%-*}"
-            b_core="${b%%-*}"
-            [[ "$a" == *-* ]] && a_pre="${a#*-}"
-            [[ "$b" == *-* ]] && b_pre="${b#*-}"
-            if [[ "$a_core" != "$b_core" ]]; then
-              [[ "$(printf '%s\n' "$a_core" "$b_core" | sort -V | tail -1)" == "$a_core" ]]
-              return
-            fi
-            [[ "$a_pre" == "$b_pre" ]] && return 1
-            [[ -z "$a_pre" ]] && return 0
-            [[ -z "$b_pre" ]] && return 1
-            IFS='.' read -ra ap <<< "$a_pre"
-            IFS='.' read -ra bp <<< "$b_pre"
-            for ((i = 0; i < ${#ap[@]} && i < ${#bp[@]}; i++)); do
-              x="${ap[i]}"
-              y="${bp[i]}"
-              [[ "$x" == "$y" ]] && continue
-              if [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]]; then
-                if ((10#$x > 10#$y)); then return 0; else return 1; fi
-              fi
-              [[ "$x" =~ ^[0-9]+$ ]] && return 1
-              [[ "$y" =~ ^[0-9]+$ ]] && return 0
-              if [[ "$x" > "$y" ]]; then return 0; else return 1; fi
-            done
-            if ((${#ap[@]} > ${#bp[@]})); then return 0; else return 1; fi
-          }
-          echo "Current: $CURRENT_VERSION, Latest: $LATEST_RELEASE_VERSION"
-          if semver_gt "$LATEST_RELEASE_VERSION" "$CURRENT_VERSION"; then
-            echo "NEW_VERSION=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "NEW_VERSION=false" >> "$GITHUB_OUTPUT"
-          fi
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CURRENT_VERSION: "${{steps.latest-dotnet-version.outputs.CURRENT_VERSION}}"
           LATEST_RELEASE_VERSION: "${{steps.latest-dotnet-version.outputs.LATEST_RELEASE_VERSION}}"
+        with:
+          script: |
+            const isNumeric = value => /^[0-9]+$/.test(value);
+
+            // Version-sort order for the MAJOR.MINOR.PATCH core: numeric segments compare numerically.
+            const compareCores = (a, b) => {
+              const aParts = a.split('.');
+              const bParts = b.split('.');
+              for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
+                const x = aParts[i];
+                const y = bParts[i];
+                if (x === y) {
+                  continue;
+                }
+
+                if (isNumeric(x) && isNumeric(y)) {
+                  if (BigInt(x) !== BigInt(y)) {
+                    return BigInt(x) > BigInt(y) ? 1 : -1;
+                  }
+
+                  continue;
+                }
+
+                return x > y ? 1 : -1;
+              }
+
+              return aParts.length - bParts.length;
+            };
+
+            const splitVersion = version => {
+              const dash = version.indexOf('-');
+              return dash === -1 ? { core: version, pre: '' } : { core: version.slice(0, dash), pre: version.slice(dash + 1) };
+            };
+
+            // semver precedence: a prerelease (11.0.100-rc.3) ranks below its release (11.0.100)
+            const semverGreaterThan = (a, b) => {
+              const left = splitVersion(a);
+              const right = splitVersion(b);
+              if (left.core !== right.core) {
+                return compareCores(left.core, right.core) > 0;
+              }
+
+              if (left.pre === right.pre) {
+                return false;
+              }
+
+              if (left.pre === '') {
+                return true;
+              }
+
+              if (right.pre === '') {
+                return false;
+              }
+
+              const leftIds = left.pre.split('.');
+              const rightIds = right.pre.split('.');
+              for (let i = 0; i < Math.min(leftIds.length, rightIds.length); i++) {
+                const x = leftIds[i];
+                const y = rightIds[i];
+                if (x === y) {
+                  continue;
+                }
+
+                if (isNumeric(x) && isNumeric(y)) {
+                  return BigInt(x) > BigInt(y);
+                }
+
+                if (isNumeric(x)) {
+                  return false;
+                }
+
+                if (isNumeric(y)) {
+                  return true;
+                }
+
+                // Plain comparison is UTF-16 code unit order, which matches C-locale byte order for these ASCII identifiers.
+                return x > y;
+              }
+
+              return leftIds.length > rightIds.length;
+            };
+
+            const current = process.env.CURRENT_VERSION;
+            const latest = process.env.LATEST_RELEASE_VERSION;
+            core.info(`Current: ${current}, Latest: ${latest}`);
+            core.setOutput('NEW_VERSION', semverGreaterThan(latest, current) ? 'true' : 'false');
 
       - name: "Update global.json"
         if: steps.upgrade_check.outputs.NEW_VERSION == 'true'
-        shell: bash
-        run: |
-          jq --arg ver "$LATEST_RELEASE_VERSION" '.sdk.version = $ver' src/global.json > src/global.json.tmp && mv src/global.json.tmp src/global.json
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           LATEST_RELEASE_VERSION: "${{steps.latest-dotnet-version.outputs.LATEST_RELEASE_VERSION}}"
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const globalJsonPath = path.join(process.env.GITHUB_WORKSPACE, 'src', 'global.json');
+            const globalJson = JSON.parse(fs.readFileSync(globalJsonPath, 'utf8'));
+            globalJson.sdk.version = process.env.LATEST_RELEASE_VERSION;
+            fs.writeFileSync(globalJsonPath, `${JSON.stringify(globalJson, null, 2)}\n`);
+            core.info(`✅ Updated global.json to version ${process.env.LATEST_RELEASE_VERSION}`);
 
       - name: "Commit changes to new branch"
         if: steps.upgrade_check.outputs.NEW_VERSION == 'true'
