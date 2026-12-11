@@ -160,7 +160,7 @@ runs:
         PR_NUMBER: "${{inputs.pr-number || github.event.pull_request.number || steps.find-pr.outputs.number}}"
       with:
         script: |
-          const prNumber = process.env.PR_NUMBER || '';
+          const prNumber = process.env.PR_NUMBER;
 
           if (/[\r\n]/.test(prNumber)) {
             core.setFailed('❌ pr-number must not contain newlines');
@@ -168,7 +168,7 @@ runs:
           }
 
           if (prNumber === '') {
-            const title = (process.env.TITLE || '').replace(/[\r\n]/g, ' ');
+            const title = process.env.TITLE.replace(/[\r\n]/g, ' ');
             core.info(`ℹ️ ${title}: no pull request found for this run; the summary is in the job summary only`);
           }
 
