@@ -93,18 +93,32 @@ jobs:
           path: template
 
       - name: "Create clean fixture repository"
-        shell: bash
-        run: |
-          find . -mindepth 1 -maxdepth 1 ! -name template -exec rm -rf {} +
-          git init -q
-          printf '*.log\n' > .gitignore
-          mkdir -p 'dír "q"'
-          printf 'x\n' > 'é.txt'
-          printf 'x\n' > 'a"b.txt'
-          printf 'x\n' > 'dír "q"/x.txt'
-          printf 'x\n' > 'ignoré.log'
-          git add -- .gitignore 'é.txt' 'a"b.txt' 'dír "q"/x.txt'
-          git add -f -- 'ignoré.log'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { execFileSync } = require('child_process');
+
+            const workspace = process.env.GITHUB_WORKSPACE;
+            const git = args => execFileSync('git', args, { cwd: workspace, stdio: 'inherit' });
+
+            for (const entry of fs.readdirSync(workspace)) {
+              if (entry !== 'template') {
+                fs.rmSync(path.join(workspace, entry), { recursive: true, force: true });
+              }
+            }
+
+            git(['init', '-q']);
+            fs.writeFileSync(path.join(workspace, '.gitignore'), '*.log\n');
+            fs.mkdirSync(path.join(workspace, 'dír "q"'), { recursive: true });
+            // Sort order: the order the fixture files are added in
+            for (const file of ['é.txt', 'a"b.txt', 'dír "q"/x.txt', 'ignoré.log']) {
+              fs.writeFileSync(path.join(workspace, file), 'x\n');
+            }
+
+            git(['add', '--', '.gitignore', 'é.txt', 'a"b.txt', 'dír "q"/x.txt']);
+            git(['add', '-f', '--', 'ignoré.log']);
 
       - name: "Clean fixture: no case sensitivity conflicts"
         uses: ./template/.github/actions/check-no-case-sensitivity-conflicts
@@ -118,13 +132,23 @@ jobs:
         uses: ./template/.github/actions/check-no-prohibited-files
 
       - name: "Add offending files to fixture repository"
-        shell: bash
-        run: |
-          printf 'x\n' > 'É.txt'
-          printf 'x\n' > 'a"b.log'
-          printf 'x\n' > 'dír "q"/.deleteme.now'
-          git add -- 'É.txt' 'dír "q"/.deleteme.now'
-          git add -f -- 'a"b.log'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const { execFileSync } = require('child_process');
+
+            const workspace = process.env.GITHUB_WORKSPACE;
+            const git = args => execFileSync('git', args, { cwd: workspace, stdio: 'inherit' });
+
+            // Sort order: the order the fixture files are added in
+            for (const file of ['É.txt', 'a"b.log', 'dír "q"/.deleteme.now']) {
+              fs.writeFileSync(path.join(workspace, file), 'x\n');
+            }
+
+            git(['add', '--', 'É.txt', 'dír "q"/.deleteme.now']);
+            git(['add', '-f', '--', 'a"b.log']);
 
       - name: "Offending fixture: non-ASCII case sensitivity conflict"
         id: case-conflict
@@ -144,27 +168,28 @@ jobs:
         uses: ./template/.github/actions/check-no-prohibited-files
 
       - name: "Assert offending files were detected"
-        shell: bash
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           CASE_CONFLICT_OUTCOME: "${{steps.case-conflict.outcome}}"
           IGNORED_FILE_OUTCOME: "${{steps.ignored-file.outcome}}"
           PROHIBITED_FILE_OUTCOME: "${{steps.prohibited-file.outcome}}"
-        run: |
-          status=0
+        with:
+          script: |
+            // Sort order: the order the offending fixture steps run in
+            const checks = [
+              { outcome: process.env.CASE_CONFLICT_OUTCOME, message: 'Case sensitivity conflict between É.txt and é.txt was not detected' },
+              { outcome: process.env.IGNORED_FILE_OUTCOME, message: 'Ignored file a"b.log was not detected' },
+              { outcome: process.env.PROHIBITED_FILE_OUTCOME, message: 'Prohibited file dír "q"/.deleteme.now was not detected' },
+            ];
 
-          if [ "${CASE_CONFLICT_OUTCOME}" != "failure" ]; then
-            echo "::error::❌ Case sensitivity conflict between É.txt and é.txt was not detected (outcome: ${CASE_CONFLICT_OUTCOME//[$'\r\n']/ })"
-            status=1
-          fi
+            const missed = checks.filter(check => check.outcome !== 'failure');
+            for (const check of missed) {
+              core.error(`❌ ${check.message} (outcome: ${check.outcome})`);
+            }
 
-          if [ "${IGNORED_FILE_OUTCOME}" != "failure" ]; then
-            echo "::error::❌ Ignored file a\"b.log was not detected (outcome: ${IGNORED_FILE_OUTCOME//[$'\r\n']/ })"
-            status=1
-          fi
+            if (missed.length !== 0) {
+              core.setFailed(`❌ ${missed.length} offending fixture file(s) were not detected`);
+              return;
+            }
 
-          if [ "${PROHIBITED_FILE_OUTCOME}" != "failure" ]; then
-            echo "::error::❌ Prohibited file dír \"q\"/.deleteme.now was not detected (outcome: ${PROHIBITED_FILE_OUTCOME//[$'\r\n']/ })"
-            status=1
-          fi
-
-          exit "${status}"
+            core.info('✅ Every offending fixture file was detected');
