@@ -50,7 +50,7 @@ runs:
           // Sort order: alphabetical, ascending, case-insensitive
           const validFeedTypes = ['', 'NUGET', 'SLEET'];
 
-          if (!validFeedTypes.includes(process.env.NUGET_FEED_TYPE || '')) {
+          if (!validFeedTypes.includes(process.env.NUGET_FEED_TYPE)) {
             core.setFailed("❌ nuget-feed-type must be 'NUGET', 'SLEET', or empty/unset");
             return;
           }
