@@ -42,17 +42,18 @@ runs:
   steps:
 
     - name: "Check nuget-feed-type is valid"
-      shell: bash
-      run: |
-        case "${NUGET_FEED_TYPE}" in
-          ''|'NUGET'|'SLEET') ;;
-          *)
-            echo "::error::❌ nuget-feed-type must be 'NUGET', 'SLEET', or empty/unset"
-            exit 1
-            ;;
-        esac
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NUGET_FEED_TYPE: "${{inputs.nuget-feed-type}}"
+      with:
+        script: |
+          // Sort order: alphabetical, ascending, case-insensitive
+          const validFeedTypes = ['', 'NUGET', 'SLEET'];
+
+          if (!validFeedTypes.includes(process.env.NUGET_FEED_TYPE || '')) {
+            core.setFailed("❌ nuget-feed-type must be 'NUGET', 'SLEET', or empty/unset");
+            return;
+          }
 
     - name: "Dotnet: Pack tool"
       working-directory: "${{github.workspace}}/src"
@@ -74,16 +75,28 @@ runs:
         BUILD_VERSION: "${{inputs.build-version}}"
 
     - name: "Dotnet: Copy packed to dist"
-      shell: bash
-      run: |
-        shopt -s globstar nullglob
-        packages=(**/*.nupkg)
-        if [ "${#packages[@]}" -eq 0 ]; then
-          echo "::error::❌ No .nupkg files found to copy to dist"
-          exit 1
-        fi
-        cp "${packages[@]}" "$GITHUB_WORKSPACE/dist"
-      working-directory: "${{github.workspace}}/src"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const root = path.join(process.env.GITHUB_WORKSPACE, 'src');
+          const dist = path.join(process.env.GITHUB_WORKSPACE, 'dist');
+
+          const packages = fs.readdirSync(root, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile() && entry.name.endsWith('.nupkg'))
+            .map((entry) => path.join(entry.parentPath, entry.name))
+            .sort();
+
+          if (packages.length === 0) {
+            core.setFailed('❌ No .nupkg files found to copy to dist');
+            return;
+          }
+
+          for (const file of packages) {
+            fs.copyFileSync(file, path.join(dist, path.basename(file)));
+          }
 
     - name: "Dotnet: Publish Packages to Nuget (Trusted Publishing)"
       if: inputs.nuget-feed-type == 'NUGET'
