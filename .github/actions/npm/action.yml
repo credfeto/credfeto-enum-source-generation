@@ -38,13 +38,25 @@ runs:
   steps:
     - name: "Check node file"
       id: node_files
-      shell: bash
-      run: |
-        {
-          [[ -f .nvmrc && "$NVMRC_HASH" != '' ]] && echo 'NVMRC_EXIST=true' || echo 'NVMRC_EXIST=false'
-        } >> "$GITHUB_OUTPUT"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NVMRC_HASH: "${{hashFiles('.nvmrc')}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const nvmrc = path.join(process.env.GITHUB_WORKSPACE, '.nvmrc');
+          const isFile = (file) => {
+            try {
+              return fs.statSync(file).isFile();
+            } catch {
+              return false;
+            }
+          };
+          const exists = isFile(nvmrc) && (process.env.NVMRC_HASH || '') !== '';
+
+          core.setOutput('NVMRC_EXIST', exists ? 'true' : 'false');
 
     - name: "NPM: Setup Node.js (from nvm)"
       if: steps.node_files.outputs.NVMRC_EXIST == 'true'
@@ -88,12 +100,31 @@ runs:
 
     - name: "Npm: Detect package-lock location"
       id: build_context
-      shell: bash
-      run: |
-        [ -f "$GITHUB_WORKSPACE/package-lock.json" ] && echo "WORK_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT" && exit 0
-        [ -f "$GITHUB_WORKSPACE/src/package-lock.json" ] && echo "WORK_DIR=$GITHUB_WORKSPACE/src" >> "$GITHUB_OUTPUT" && exit 0
-        echo "::error::❌ No package-lock.json found in ${GITHUB_WORKSPACE//[$'\r\n']/ } or ${GITHUB_WORKSPACE//[$'\r\n']/ }/src"
-        exit 1
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const workspace = process.env.GITHUB_WORKSPACE;
+          const isFile = (file) => {
+            try {
+              return fs.statSync(file).isFile();
+            } catch {
+              return false;
+            }
+          };
+
+          // Sort order: search order (workspace root before src)
+          const candidates = [workspace, path.join(workspace, 'src')];
+          const workDir = candidates.find((dir) => isFile(path.join(dir, 'package-lock.json')));
+          if (!workDir) {
+            const logWorkspace = workspace.replace(/[\r\n]/g, ' ');
+            core.setFailed(`❌ No package-lock.json found in ${logWorkspace} or ${logWorkspace}/src`);
+            return;
+          }
+
+          core.setOutput('WORK_DIR', workDir);
 
     - name: "NPM: Show Config"
       working-directory: "${{steps.build_context.outputs.WORK_DIR}}"
@@ -106,30 +137,50 @@ runs:
         NPM_CACHE_CERT: "${{inputs.npm-cache-cert}}"
 
     - name: "Npm: Config"
-      shell: bash
-      run: |
-        case "$NPM_REGISTRY" in
-          *$'\n'*|*$'\r'*) echo "::error::❌ npm-registry must not contain newlines"; exit 1;;
-        esac
-        {
-          [ -n "$NPM_REGISTRY" ] && echo "NPM_CONFIG_REGISTRY=$NPM_REGISTRY"
-          echo "NPM_CONFIG_LOGLEVEL=error"
-          echo "NPM_CONFIG_FETCH_RETRIES=3"
-          echo "NPM_CONFIG_FETCH_RETRY_MINTIMEOUT=15000"
-          echo "NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT=90000"
-        } >> "$GITHUB_ENV"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
+      with:
+        script: |
+          const registry = process.env.NPM_REGISTRY || '';
+          if (/[\r\n]/.test(registry)) {
+            core.setFailed('❌ npm-registry must not contain newlines');
+            return;
+          }
+
+          if (registry !== '') {
+            core.exportVariable('NPM_CONFIG_REGISTRY', registry);
+          }
+
+          // Sort order: order the settings were previously written in
+          const settings = [
+            ['NPM_CONFIG_LOGLEVEL', 'error'],
+            ['NPM_CONFIG_FETCH_RETRIES', '3'],
+            ['NPM_CONFIG_FETCH_RETRY_MINTIMEOUT', '15000'],
+            ['NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT', '90000'],
+          ];
+          for (const [name, value] of settings) {
+            core.exportVariable(name, value);
+          }
 
     - name: "Npm: Local Cert"
       if: inputs.npm-cache-cert != ''
-      shell: bash
-      run: |
-        FILE="$(mktemp "$RUNNER_TEMP/npm-ca-XXXXXX.crt")"
-        echo "$NPM_CACHE_CERT" > "$FILE"
-        echo "NPM_CONFIG_CAFILE=$FILE" >> "$GITHUB_ENV"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NPM_CACHE_CERT: "${{inputs.npm-cache-cert}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          // mkdtemp gives a unique, owner-only directory, matching the uniqueness mktemp gave the file.
+          const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'npm-ca-'));
+          const file = path.join(dir, 'npm-ca.crt');
+
+          // echo appended a trailing newline; keep it so the PEM file ends the same way.
+          fs.writeFileSync(file, `${process.env.NPM_CACHE_CERT || ''}\n`);
+
+          core.exportVariable('NPM_CONFIG_CAFILE', file);
 
     - name: "Npm: Clear node modules"
       shell: bash
@@ -137,45 +188,72 @@ runs:
 
     - name: "NPM: Force registry before restore"
       if: inputs.npm-registry != ''
-      working-directory: "${{steps.build_context.outputs.WORK_DIR}}"
-      shell: bash
-      run: |
-        # The registry is written into JSON string values, so reject anything that could break out of one.
-        registry_pattern='^https?://[^[:space:]"\]+$'
-        if [[ ! "$NPM_REGISTRY" =~ $registry_pattern ]]; then
-          echo "::error::❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes"
-          exit 1
-        fi
-        # Each replaced prefix ends in exactly one '/', so the registry must too, or the
-        # rewritten URLs would lose their separator or gain a doubled one.
-        REGISTRY="$NPM_REGISTRY"
-        while [[ "$REGISTRY" == */ ]]; do
-          REGISTRY="${REGISTRY%/}"
-        done
-        REGISTRY="$REGISTRY/"
-        # The value is inserted into a sed replacement, where '\', '&' and the '|'
-        # delimiter are special, so escape them to keep it literal.
-        REPLACEMENT="$(printf '%s' "$REGISTRY" | sed -e 's/[\\&|]/\\&/g')"
-        sed -i \
-          -e "s|https://registry\.npmjs\.org/|${REPLACEMENT}|g" \
-          -e "s|http://npm\.local:5554/|${REPLACEMENT}|g" \
-          -e "s|https://npm\.local:5555/|${REPLACEMENT}|g" \
-          package-lock.json
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
+        WORK_DIR: "${{steps.build_context.outputs.WORK_DIR}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          // The registry is written into JSON string values, so reject anything that could break out of one.
+          const registryPattern = /^https?:\/\/[^\s"\\]+$/;
+          const npmRegistry = process.env.NPM_REGISTRY || '';
+          if (!registryPattern.test(npmRegistry)) {
+            core.setFailed('❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes');
+            return;
+          }
+
+          // Each replaced prefix ends in exactly one '/', so the registry must too, or the
+          // rewritten URLs would lose their separator or gain a doubled one.
+          const registry = `${npmRegistry.replace(/\/+$/, '')}/`;
+
+          // Sort order: order the prefixes were previously replaced in
+          const prefixes = [
+            'https://registry.npmjs.org/',
+            'http://npm.local:5554/',
+            'https://npm.local:5555/',
+          ];
+
+          const lockFile = path.join(process.env.WORK_DIR, 'package-lock.json');
+          // split/join replaces literally, so no character in the registry is treated as special.
+          const content = prefixes.reduce(
+            (text, prefix) => text.split(prefix).join(registry),
+            fs.readFileSync(lockFile, 'utf8'));
+
+          fs.writeFileSync(lockFile, content);
 
 # Note that NPM will gladly tell you to add --use-system-ca to use the certs in the system store
 # but it doesn't actually work...  So instead we have to point NPM_CONFIG_CAFILE at the cert above
 # --use-system-ca is a deprecated setting!
     - name: "NPM: Install dependencies"
-      working-directory: "${{steps.build_context.outputs.WORK_DIR}}"
-      shell: bash
-      run: |
-        ARGS=(--ignore-scripts --no-fund --no-audit --no-progress)
-        [ -n "$NPM_REGISTRY" ] && ARGS+=(--prefer-offline --registry="$NPM_REGISTRY")
-        npm ci "${ARGS[@]}"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
+        WORK_DIR: "${{steps.build_context.outputs.WORK_DIR}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+
+          const registry = process.env.NPM_REGISTRY || '';
+
+          // Sort order: npm ci argument order
+          const args = [
+            'ci',
+            '--ignore-scripts',
+            '--no-fund',
+            '--no-audit',
+            '--no-progress',
+            ...(registry !== '' ? ['--prefer-offline', `--registry=${registry}`] : []),
+          ];
+
+          try {
+            execFileSync('npm', args, { cwd: process.env.WORK_DIR, stdio: 'inherit' });
+          } catch (error) {
+            // error.message echoes the command line, so report only the exit code.
+            core.setFailed(`❌ npm ci failed with exit code ${error.status}`);
+          }
 
     - name: "NPM: Build"
       working-directory: "${{steps.build_context.outputs.WORK_DIR}}"
