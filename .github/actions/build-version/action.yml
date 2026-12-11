@@ -7,10 +7,45 @@ inputs:
   github-token:
     description: "Github Token"
     required: true
+  allocation-timeout-seconds:
+    description: >-
+      How long, in whole seconds, the buildversion tool keeps retrying build number allocation before failing.
+      Must be a positive integer; it is rounded up to whole minutes, the unit the tool takes.
+    required: true
 
 runs:
   using: "composite"
   steps:
+    # The buildversion tool retries lost allocation races itself until its --BuildNumberTimeout, so the tool is run
+    # once here. No concurrency group is used: the number of builds allocating at once is unbounded, and a group
+    # cancels every pending job beyond one.
+    - name: "Check build number allocation timeout"
+      id: allocation-timeout
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        BUILD_VERSION_GITHUB_TOKEN: "${{inputs.github-token}}"
+        ALLOCATION_TIMEOUT_SECONDS: "${{inputs.allocation-timeout-seconds}}"
+      with:
+        script: |
+          // Masked before the next step, whose log header lists its inputs, including the token.
+          core.setSecret(process.env.BUILD_VERSION_GITHUB_TOKEN);
+
+          // Trimmed because the workflows read the same repository variable with fromJSON, which allows surrounding
+          // whitespace, so a value saved as e.g. "900\n" must be accepted here too.
+          const timeoutSeconds = process.env.ALLOCATION_TIMEOUT_SECONDS.trim();
+          if (!/^[1-9][0-9]*$/.test(timeoutSeconds)) {
+            core.setFailed('❌ allocation-timeout-seconds must be a positive integer');
+            return;
+          }
+
+          // Rounded up because the tool takes whole minutes and rejects 0.
+          const toolTimeoutMinutes = Math.ceil(Number(timeoutSeconds) / 60);
+          // The tool's timeout bounds only its allocation retries; the margin covers a request in flight when it
+          // expires and the version detection after it, so the tool's own timeout fires first.
+          const runTimeoutMinutes = toolTimeoutMinutes + 5;
+          core.setOutput('tool-timeout-minutes', String(toolTimeoutMinutes));
+          core.setOutput('run-timeout-minutes', String(runTimeoutMinutes));
+
     - name: "Define Build Version"
       uses: ./.github/actions/dotnet-tool-run
       with:
@@ -21,6 +56,9 @@ runs:
           ${{inputs.github-token}}
           --TagPrefix
           github
+          --BuildNumberTimeout
+          ${{steps.allocation-timeout.outputs.tool-timeout-minutes}}
+        timeout-minutes: "${{steps.allocation-timeout.outputs.run-timeout-minutes}}"
 
     - name: "Log build version"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -41,3 +79,4 @@ runs:
           core.info('****************************************************************');
           core.info(`* Current Build: \u001b[38;5;6m${buildVersion}\u001b[0m`);
           core.info('****************************************************************');
+          core.notice(`Build version: ${buildVersion}`);
