@@ -30,7 +30,7 @@ runs:
             core.setFailed(`❌ pr-number must be a positive integer, got '${process.env.PR_NUMBER}'`);
             return;
           }
-          const assignees = (process.env.ASSIGNEES ?? '').split(/[,\n]/).map(a => a.trim()).filter(Boolean);
+          const assignees = process.env.ASSIGNEES.split(/[,\n]/).map(a => a.trim()).filter(Boolean);
           if (assignees.length === 0) {
             core.setFailed('❌ assignees must name at least one login');
             return;
