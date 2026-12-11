@@ -18,10 +18,6 @@ concurrency:
   group: "${{github.workflow}}-${{github.ref}}"
   cancel-in-progress: true
 
-env:
-  REPO: "${{github.repository}}"
-  REPO_OWNER: "${{github.repository_owner}}"
-
 jobs:
   pull-request:
     runs-on: >-
@@ -65,7 +61,7 @@ jobs:
         with:
           script: |
             core.info(`Pull request already exists with id: ${process.env.PR_NUMBER}`);
-            core.info(`URL: https://github.com/${process.env.REPO}/pull/${process.env.PR_NUMBER}`);
+            core.info(`URL: https://github.com/${process.env.GITHUB_REPOSITORY}/pull/${process.env.PR_NUMBER}`);
 
       - name: "Read PR Template"
         id: pr-template
@@ -112,16 +108,16 @@ jobs:
           script: |
             const prOk = process.env.FIND_PR_NUMBER === '';
 
-            core.info(`Repo: ${process.env.REPO}`);
-            core.info(`Owner: ${process.env.REPO_OWNER}`);
+            core.info(`Repo: ${process.env.GITHUB_REPOSITORY}`);
+            core.info(`Owner: ${process.env.GITHUB_REPOSITORY_OWNER}`);
             core.info(`PR OK: ${prOk}`);
 
             await core.summary
               .addHeading('Status')
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
-                ['Repo', process.env.REPO],
-                ['Owner', process.env.REPO_OWNER],
+                ['Repo', process.env.GITHUB_REPOSITORY],
+                ['Owner', process.env.GITHUB_REPOSITORY_OWNER],
                 ['PR OK', prOk ? '✅ Yes' : '❌ No'],
               ])
               .write();
