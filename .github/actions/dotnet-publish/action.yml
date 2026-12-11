@@ -32,15 +32,18 @@ runs:
   using: "composite"
   steps:
     - name: "Dotnet: Check Variables"
-      shell: bash
-      run: |
-        echo "Platform: ${PLATFORM//[$'\r\n']/ }"
-        if [ -z "$PLATFORM" ]; then
-          echo "::error::❌ Missing Platform"
-          exit 1
-        fi
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         PLATFORM: "${{inputs.platform}}"
+      with:
+        script: |
+          const platform = process.env.PLATFORM || '';
+
+          core.info(`Platform: ${platform.replace(/[\r\n]/g, ' ')}`);
+
+          if (platform === '') {
+            core.setFailed('❌ Missing Platform');
+          }
 
     # PublishTrimmed and PublishAot are controlled per-project in .csproj files so each project can opt in independently.
     ## Notes: NETSDK1094  can't use --no-restore
