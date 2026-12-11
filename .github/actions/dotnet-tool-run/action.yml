@@ -35,45 +35,78 @@ runs:
   using: "composite"
   steps:
     - name: "Run dotnet tool (Latest)"
-      shell: bash
-      working-directory: "${{inputs.working-directory}}"
-      run: |
-        TOOL_ARGS=()
-        TOOL_ARGUMENTS_TEXT="${TOOL_ARGUMENTS%$'\n'}"
-        if [ "$SINGLE_ARGUMENT" != "true" ] && [[ "$TOOL_ARGUMENTS_TEXT" != *$'\n'* && "$TOOL_ARGUMENTS_TEXT" == *[[:space:]]* ]]; then
-          read -r -a TOOL_ARGUMENT_TOKENS <<< "$TOOL_ARGUMENTS_TEXT"
-          if [[ "$TOOL_ARGUMENTS_TEXT" == -* ]] || [ "${#TOOL_ARGUMENT_TOKENS[@]}" -gt 1 ]; then
-            # The value itself is not echoed: it may hold a secret or text that could issue workflow commands.
-            ERROR_MESSAGE="❌ The tool-arguments input is a single line with several space-separated arguments,"
-            ERROR_MESSAGE+=" which would reach the tool as one argument. Put each argument on its own line, for example:"
-            ERROR_MESSAGE+="%0A  tool-arguments: |%0A    --changelog%0A    CHANGELOG.md%0A    --lint"
-            ERROR_MESSAGE+="%0AIf it really is one argument containing spaces, also set single-argument: \"true\"."
-            echo "::error title=tool-arguments must be one argument per line::$ERROR_MESSAGE"
-            exit 1
-          fi
-        fi
-        if [ -n "$TOOL_ARGUMENTS_TEXT" ]; then
-          mapfile -t TOOL_ARGS <<< "$TOOL_ARGUMENTS_TEXT"
-        fi
-        EXIT_CODE=0
-        if [ "$UNTRUSTED_OUTPUT" = "true" ]; then
-          # Untrusted tool output is printed between stop-commands markers so it cannot issue workflow commands;
-          # the action's own annotations come after the closing marker.
-          STOP_TOKEN=$(head -c 32 /dev/urandom | base64 -w0 | tr -dc 'A-Za-z0-9')
-          echo "::stop-commands::$STOP_TOKEN"
-          timeout 10m dotnet tool run --allow-roll-forward "$TOOL_NAME" "${TOOL_ARGS[@]}" || EXIT_CODE=$?
-          # Leading newline so the closing marker starts its own line even if the output lacks a final newline.
-          printf '\n::%s::\n' "$STOP_TOKEN"
-        else
-          timeout 10m dotnet tool run --allow-roll-forward "$TOOL_NAME" "${TOOL_ARGS[@]}" || EXIT_CODE=$?
-        fi
-        if [ "$EXIT_CODE" -eq 124 ]; then
-          echo "::error::❌ ${TOOL_NAME//[$'\r\n']/ } timed out after 10 minutes"
-        fi
-        exit "$EXIT_CODE"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         TMP: "${{runner.temp}}"
         TOOL_NAME: "${{inputs.tool-name}}"
         TOOL_ARGUMENTS: "${{inputs.tool-arguments}}"
         SINGLE_ARGUMENT: "${{inputs.single-argument}}"
         UNTRUSTED_OUTPUT: "${{inputs.untrusted-output}}"
+        WORKING_DIRECTORY: "${{inputs.working-directory}}"
+      with:
+        script: |
+          const crypto = require('node:crypto');
+          const { execFileSync } = require('node:child_process');
+
+          const timeoutMs = 10 * 60 * 1000;
+          const toolName = process.env.TOOL_NAME;
+          const argumentsText = (process.env.TOOL_ARGUMENTS || '').replace(/\n$/, '');
+
+          const isOneLineWithSeveralArguments = () => {
+            if (argumentsText.includes('\n') || !/\s/.test(argumentsText)) {
+              return false;
+            }
+            const tokens = argumentsText.trim().split(/\s+/);
+            return argumentsText.startsWith('-') || tokens.length > 1;
+          };
+
+          if (process.env.SINGLE_ARGUMENT !== 'true' && isOneLineWithSeveralArguments()) {
+            // The value itself is not echoed: it may hold a secret or text that could issue workflow commands.
+            core.setFailed([
+              '❌ The tool-arguments input is a single line with several space-separated arguments,'
+                + ' which would reach the tool as one argument. Put each argument on its own line, for example:',
+              '  tool-arguments: |',
+              '    --changelog',
+              '    CHANGELOG.md',
+              '    --lint',
+              'If it really is one argument containing spaces, also set single-argument: "true".',
+            ].join('\n'));
+            return;
+          }
+
+          // One argument per line, taken literally: empty lines become empty-string arguments.
+          const toolArgs = argumentsText === '' ? [] : argumentsText.split('\n');
+
+          const run = () => {
+            try {
+              execFileSync('dotnet', ['tool', 'run', '--allow-roll-forward', toolName, ...toolArgs], {
+                cwd: process.env.WORKING_DIRECTORY,
+                stdio: 'inherit',
+                timeout: timeoutMs,
+              });
+              return null;
+            } catch (error) {
+              return error;
+            }
+          };
+
+          let error;
+          if (process.env.UNTRUSTED_OUTPUT === 'true') {
+            // Untrusted tool output is printed between stop-commands markers so it cannot issue workflow commands;
+            // the action's own annotations come after the closing marker.
+            const stopToken = crypto.randomBytes(32).toString('hex');
+            process.stdout.write(`::stop-commands::${stopToken}\n`);
+            error = run();
+            // Leading newline so the closing marker starts its own line even if the output lacks a final newline.
+            process.stdout.write(`\n::${stopToken}::\n`);
+          } else {
+            error = run();
+          }
+
+          if (error) {
+            const name = toolName.replace(/[\r\n]/g, ' ');
+            const timedOut = error.code === 'ETIMEDOUT';
+            // The error message is not used: it repeats the command line, and the arguments may hold a secret.
+            core.setFailed(timedOut ? `❌ ${name} timed out after 10 minutes` : `❌ ${name} failed with exit code ${error.status}`);
+            return;
+          }
