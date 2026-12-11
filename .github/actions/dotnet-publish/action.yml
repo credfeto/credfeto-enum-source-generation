@@ -37,7 +37,7 @@ runs:
         PLATFORM: "${{inputs.platform}}"
       with:
         script: |
-          const platform = process.env.PLATFORM || '';
+          const platform = process.env.PLATFORM;
 
           core.info(`Platform: ${platform.replace(/[\r\n]/g, ' ')}`);
 
