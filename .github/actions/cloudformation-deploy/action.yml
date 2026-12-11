@@ -37,53 +37,28 @@ runs:
 
     - name: "Add offsets for direct connections"
       id: priorities
-      shell: bash
-      run: |
-        if ! [[ "$AWS_LOAD_BALANCER_PRIORITY" =~ ^[0-9]+$ ]]; then
-          echo "::error::❌ AWS_LOAD_BALANCER_PRIORITY must be a non-negative integer"
-          exit 1
-        fi
-        if [ "$AWS_LOAD_BALANCER_PRIORITY" -gt 0 ]; then
-          {
-            MAIN=$((AWS_LOAD_BALANCER_PRIORITY))
-            DIRECT1=$((MAIN+1))
-            DIRECT2=$((MAIN+2))
-            echo "MAIN=$MAIN"
-            echo "DIRECT1=$DIRECT1"
-            echo "DIRECT2=$DIRECT2"
-          } >> "$GITHUB_OUTPUT"
-        else
-          {
-            echo "MAIN=-1"
-            echo "DIRECT1=-1"
-            echo "DIRECT2=-1"
-          } >> "$GITHUB_OUTPUT"
-        fi
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         AWS_LOAD_BALANCER_PRIORITY: "${{inputs.aws-load-balancer-priority}}"
+      with:
+        script: |
+          const priorityText = process.env.AWS_LOAD_BALANCER_PRIORITY || '';
+
+          if (!/^[0-9]+$/.test(priorityText)) {
+            core.setFailed('❌ AWS_LOAD_BALANCER_PRIORITY must be a non-negative integer');
+            return;
+          }
+
+          const main = Number.parseInt(priorityText, 10);
+          const enabled = main > 0;
+
+          core.setOutput('MAIN', enabled ? main : -1);
+          core.setOutput('DIRECT1', enabled ? main + 1 : -1);
+          core.setOutput('DIRECT2', enabled ? main + 2 : -1);
 
     - name: "Build TemplateParameters file"
       id: template_parameters
-      shell: bash
-      run: |
-        FILE="$(mktemp "$RUNNER_TEMP/TemplateParameters-XXXXXX.json")"
-        echo "FILE=$FILE" >> "$GITHUB_OUTPUT"
-        jq -r '.Parameters | keys[]' "$CLOUD_FORMATION_TEMPLATE_FILE" | sort -u | while read -r key; do
-          case "$key" in
-            ApplicationName|ApplicationContainer|ApplicationVersion) ;;
-            ApiPrefix|ApiHost|AwsContainerRegistry) ;;
-            LoadBalancerHostName|LoadBalancerPriority) ;;
-            Direct1LoadBalancerPriority|Direct2LoadBalancerPriority) ;;
-            *) continue ;;
-          esac
-
-          value="${!key}"
-
-          # only output the keys which have values
-          if [ -n "$value" ]; then
-            jq -n --arg k "$key" --arg v "$value" '{ParameterKey:$k,ParameterValue:$v}'
-          fi
-        done | jq -s '.' > "$FILE"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         CLOUD_FORMATION_TEMPLATE_FILE: "${{inputs.cloud-formation-template-file}}"
         ApplicationName: "${{inputs.cloud-formation-stack}}"
@@ -96,42 +71,86 @@ runs:
         Direct1LoadBalancerPriority: "${{steps.priorities.outputs.DIRECT1}}"
         Direct2LoadBalancerPriority: "${{steps.priorities.outputs.DIRECT2}}"
         AwsContainerRegistry: "${{inputs.docker-container-registry}}"
+      with:
+        script: |
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          // Sort order: alphabetical, ascending, case-insensitive
+          const supportedKeys = new Set([
+            'ApiHost',
+            'ApiPrefix',
+            'ApplicationContainer',
+            'ApplicationName',
+            'ApplicationVersion',
+            'AwsContainerRegistry',
+            'Direct1LoadBalancerPriority',
+            'Direct2LoadBalancerPriority',
+            'LoadBalancerHostName',
+            'LoadBalancerPriority',
+          ]);
+
+          const template = JSON.parse(fs.readFileSync(process.env.CLOUD_FORMATION_TEMPLATE_FILE, 'utf8'));
+
+          // Only keys the template declares and that have a value are passed, so CloudFormation keeps its defaults for the rest.
+          const parameters = Object.keys(template.Parameters || {})
+            .sort()
+            .filter((key) => supportedKeys.has(key) && process.env[key])
+            .map((key) => ({ ParameterKey: key, ParameterValue: process.env[key] }));
+
+          const file = path.join(process.env.RUNNER_TEMP, `TemplateParameters-${crypto.randomUUID()}.json`);
+          fs.writeFileSync(file, JSON.stringify(parameters, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+
+          core.setOutput('FILE', file);
 
     - name: "show Validated TemplateParameters"
-      shell: bash
-      run: |
-        echo "SNS ARN: ${CLOUDFORMATION_SNS_ARN//[$'\r\n']/ }"
-        echo "Validated parameters:"
-        jq . "$TEMPLATE_PARAMETERS_FILE"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         CLOUDFORMATION_SNS_ARN: "${{inputs.cloudformation-sns-arn}}"
         TEMPLATE_PARAMETERS_FILE: "${{steps.template_parameters.outputs.FILE}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          const snsArn = (process.env.CLOUDFORMATION_SNS_ARN || '').replace(/[\r\n]/g, ' ');
+          const parameters = JSON.parse(fs.readFileSync(process.env.TEMPLATE_PARAMETERS_FILE, 'utf8'));
+
+          core.info(`SNS ARN: ${snsArn}`);
+          core.info('Validated parameters:');
+          core.info(JSON.stringify(parameters, null, 2));
 
     - name: "AWS Cloudformation Deploy"
-      shell: bash
-      run: |
-        NOTIFICATION_ARGS=()
-        [ -n "$CLOUDFORMATION_SNS_ARN" ] && NOTIFICATION_ARGS=(--notification-arns "$CLOUDFORMATION_SNS_ARN")
-        aws \
-                  cloudformation deploy \
-                        --template-file \
-                              "$CLOUD_FORMATION_TEMPLATE_FILE" \
-                        --stack-name \
-                              "$CLOUD_FORMATION_STACK" \
-                        --capabilities \
-                              CAPABILITY_IAM \
-                        --parameter-overrides \
-                              "file://$TEMPLATE_PARAMETERS_FILE" \
-                        "${NOTIFICATION_ARGS[@]}" \
-                        --tags \
-                              "App=$CLOUD_FORMATION_STACK" \
-                              "Version=$BUILD_VERSION"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         CLOUD_FORMATION_TEMPLATE_FILE: "${{inputs.cloud-formation-template-file}}"
         CLOUD_FORMATION_STACK: "${{inputs.cloud-formation-stack}}"
         CLOUDFORMATION_SNS_ARN: "${{inputs.cloudformation-sns-arn}}"
         BUILD_VERSION: "${{inputs.build-version}}"
         TEMPLATE_PARAMETERS_FILE: "${{steps.template_parameters.outputs.FILE}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+
+          const stack = process.env.CLOUD_FORMATION_STACK;
+          const snsArn = process.env.CLOUDFORMATION_SNS_ARN || '';
+
+          const notificationArgs = snsArn === '' ? [] : ['--notification-arns', snsArn];
+
+          try {
+            execFileSync('aws', [
+              'cloudformation', 'deploy',
+              '--template-file', process.env.CLOUD_FORMATION_TEMPLATE_FILE,
+              '--stack-name', stack,
+              '--capabilities', 'CAPABILITY_IAM',
+              '--parameter-overrides', `file://${process.env.TEMPLATE_PARAMETERS_FILE}`,
+              ...notificationArgs,
+              '--tags', `App=${stack}`, `Version=${process.env.BUILD_VERSION}`,
+            ], { stdio: 'inherit' });
+          } catch (error) {
+            core.setFailed(`❌ AWS Cloudformation deploy failed with exit code ${error.status}`);
+            return;
+          }
 
     - name: "AWS Enable Stack termination protection"
       shell: bash
