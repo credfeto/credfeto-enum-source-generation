@@ -15,12 +15,13 @@ runs:
   using: composite
   steps:
     - name: "Check Required Secret"
-      shell: bash
-      run: |
-        if [ -z "$SECRET_VALUE" ]; then
-          echo "::error::❌ ${SECRET_NAME//[$'\r\n']/ } is required but not set"
-          exit 1
-        fi
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         SECRET_NAME: "${{inputs.secret-name}}"
         SECRET_VALUE: "${{inputs.secret-value}}"
+      with:
+        script: |
+          if (!process.env.SECRET_VALUE) {
+            const secretName = (process.env.SECRET_NAME || '').replace(/[\r\n]/g, ' ');
+            core.setFailed(`❌ ${secretName} is required but not set`);
+          }
