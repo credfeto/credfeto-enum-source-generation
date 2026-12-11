@@ -54,7 +54,7 @@ runs:
               return false;
             }
           };
-          const exists = isFile(nvmrc) && (process.env.NVMRC_HASH || '') !== '';
+          const exists = isFile(nvmrc) && process.env.NVMRC_HASH !== '';
 
           core.setOutput('NVMRC_EXIST', exists ? 'true' : 'false');
 
@@ -142,7 +142,7 @@ runs:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
       with:
         script: |
-          const registry = process.env.NPM_REGISTRY || '';
+          const registry = process.env.NPM_REGISTRY;
           if (/[\r\n]/.test(registry)) {
             core.setFailed('❌ npm-registry must not contain newlines');
             return;
@@ -178,7 +178,7 @@ runs:
           const file = path.join(dir, 'npm-ca.crt');
 
           // echo appended a trailing newline; keep it so the PEM file ends the same way.
-          fs.writeFileSync(file, `${process.env.NPM_CACHE_CERT || ''}\n`);
+          fs.writeFileSync(file, `${process.env.NPM_CACHE_CERT}\n`);
 
           core.exportVariable('NPM_CONFIG_CAFILE', file);
 
@@ -199,7 +199,7 @@ runs:
 
           // The registry is written into JSON string values, so reject anything that could break out of one.
           const registryPattern = /^https?:\/\/[^\s"\\]+$/;
-          const npmRegistry = process.env.NPM_REGISTRY || '';
+          const npmRegistry = process.env.NPM_REGISTRY;
           if (!registryPattern.test(npmRegistry)) {
             core.setFailed('❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes');
             return;
@@ -236,7 +236,7 @@ runs:
         script: |
           const { execFileSync } = require('node:child_process');
 
-          const registry = process.env.NPM_REGISTRY || '';
+          const registry = process.env.NPM_REGISTRY;
 
           // Sort order: npm ci argument order
           const args = [
