@@ -27,7 +27,7 @@ runs:
           const attempts = 5;
           const retryDelayMs = 30000;
           const toolName = process.env.TOOL_NAME;
-          const version = (process.env.TOOL_VERSION || '').trim();
+          const version = process.env.TOOL_VERSION.trim();
           const pinned = version !== '' && version.toLowerCase() !== 'latest';
           const requestedVersion = pinned ? version : 'latest';
           const versionArgs = pinned ? ['--version', version] : [];
