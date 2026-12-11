@@ -43,7 +43,26 @@ runs:
 
     - name: "Cleanup cfn-lint virtual environment"
       if: always()
-      shell: bash
-      run: |
-        [[ -n "$CFN_LINT_VENV" ]] && rm -rf "$CFN_LINT_VENV" || true
-        [[ -n "$CFN_LINT_VENV_BASE" ]] && rmdir "$CFN_LINT_VENV_BASE" 2>/dev/null || true
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          const venv = process.env.CFN_LINT_VENV;
+          if (venv) {
+            try {
+              fs.rmSync(venv, { recursive: true, force: true });
+            } catch (error) {
+              core.warning(`⚠️ Could not remove ${venv}: ${error.message}`);
+            }
+          }
+
+          // The base folder is shared by concurrent runs on the same runner, so it is only removed once empty.
+          const venvBase = process.env.CFN_LINT_VENV_BASE;
+          if (venvBase) {
+            try {
+              fs.rmdirSync(venvBase);
+            } catch {
+              core.info(`ℹ️ Left ${venvBase} in place: not empty or already removed`);
+            }
+          }
