@@ -16,7 +16,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 - Dependencies - Updated Microsoft.VisualStudio.Threading.Analyzers to 18.13.4
 - Dependencies - Updated Credfeto.Version.Information.Generator to 1.0.156.2005
 - Dependencies - Updated FunFair.CodeAnalysis to 7.2.33.2891
-- Dependencies - Updated Meziantou.Analyzer to 3.0.351
+- Dependencies - Updated Meziantou.Analyzer to 3.0.353
 ### Deprecated
 ### Removed
 ### Deployment Changes
