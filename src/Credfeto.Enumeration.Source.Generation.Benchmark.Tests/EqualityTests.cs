@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Reports;
 using Credfeto.Enumeration.Source.Generation.Benchmark.Tests.Bench;
@@ -12,9 +13,9 @@ public sealed class EqualityTests : LoggingTestBase
         : base(output) { }
 
     [Fact]
-    public void Run_Benchmarks()
+    public async Task Run_BenchmarksAsync()
     {
-        (Summary _, AccumulationLogger logger) = Benchmark<EqualityBench>();
+        (Summary _, AccumulationLogger logger) = await BenchmarkAsync<EqualityBench>(this.CancellationToken());
 
         this.Output.WriteLine(logger.GetLog());
     }
