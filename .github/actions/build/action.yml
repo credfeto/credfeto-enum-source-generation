@@ -255,7 +255,7 @@ runs:
 
     - name: "Check Repo Visibility"
       id: visibility
-      uses: ./.github/actions/check-repo-visibility
+      uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
     - name: "Determine Repo Visibility Label"
       id: repo-visibility
@@ -355,7 +355,7 @@ runs:
     - name: "Detect publishable project and platforms"
       id: publishable
       if: steps.check_files.outputs.DOTNET_EXIST == 'true'
-      uses: ./.github/actions/detect-dotnet-publishable
+      uses: ./.github/actions/detect-dotnet-publishable # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         project-to-publish: "${{inputs.project-to-publish}}"
         docker-platform: "${{inputs.dotnet-docker-platform}}"
@@ -451,7 +451,7 @@ runs:
 
     - name: "Validate CloudFormation template"
       if: steps.cfn_credentials.outputs.validate == 'true'
-      uses: ./.github/actions/cloudformation-validate
+      uses: ./.github/actions/cloudformation-validate # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         template: "${{github.workspace}}/cloudformation.json"
 
@@ -462,7 +462,7 @@ runs:
         mkdir -p "$GITHUB_WORKSPACE/results" "$GITHUB_WORKSPACE/dist"
 
     - name: "Install Build tools"
-      uses: ./.github/actions/build-tools
+      uses: ./.github/actions/build-tools # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         github-token: "${{inputs.github-token}}"
         nuget-public-restore-feed-cache: "${{inputs.nuget-public-restore-feed-cache}}"
@@ -483,7 +483,7 @@ runs:
     # which is read-only on fork pull requests unless the repository sends write tokens to forks.
     - name: "Configure Docker"
       if: steps.check_files.outputs.DOCKERFILE_EXIST == 'true'
-      uses: ./.github/actions/docker-setup
+      uses: ./.github/actions/docker-setup # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         aws-access-key-id: "${{inputs.publish == 'true' && inputs.aws-access-key-id || ''}}"
         aws-secret-access-key: "${{inputs.publish == 'true' && inputs.aws-secret-access-key || ''}}"
@@ -523,7 +523,7 @@ runs:
       # A lookup failure (transient API error, missing pull-requests permission in a
       # not-yet-synced consuming repo) must degrade to a non-pre-release build, not fail the build.
       continue-on-error: true
-      uses: ./.github/actions/find-pull-request
+      uses: ./.github/actions/find-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         branch: "${{github.head_ref || github.ref_name}}"
         github-token: "${{inputs.github-token}}"
@@ -560,7 +560,7 @@ runs:
         (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true') &&
         steps.check_files.outputs.NPM_SIGNING_EXIST == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/dotnet-tool
+      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         tool-name: "FunFair.Content.Packager.Cmd"
         tool-version: "${{inputs.dotnet-tool-funfair-content-packager-cmd-version}}"
@@ -570,21 +570,21 @@ runs:
         (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true') &&
         steps.check_files.outputs.NPM_SIGNING_EXIST == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/dotnet-tool
+      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         tool-name: "FunFair.Content.PackageSigner.Cmd"
         tool-version: "${{inputs.dotnet-tool-funfair-content-packagesigner-cmd-version}}"
 
     - name: "Install Changelog Tool"
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
-      uses: ./.github/actions/dotnet-tool
+      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         tool-name: "Credfeto.ChangeLog.Cmd"
         tool-version: "${{inputs.dotnet-tool-credfeto-changelog-cmd-version}}"
 
     - name: "Create Release Notes"
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}"
         tool-name: "changelog"
@@ -619,7 +619,7 @@ runs:
     ############################################################################################################
     - name: "Dotnet: Build"
       if: steps.check_files.outputs.DOTNET_EXIST == 'true'
-      uses: ./.github/actions/dotnet
+      uses: ./.github/actions/dotnet # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         production-build: "${{inputs.production-build}}"
         build-version: "${{inputs.build-version}}"
@@ -655,7 +655,7 @@ runs:
       if: |-
         !cancelled() &&
         steps.check_files.outputs.DOTNET_EXIST == 'true'
-      uses: ./.github/actions/sarif-merge
+      uses: ./.github/actions/sarif-merge # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         glob: "*.sarif"
         exclude: "*.Tests.sarif"
@@ -665,7 +665,7 @@ runs:
       if: |-
         !cancelled() &&
         steps.check_files.outputs.DOTNET_EXIST == 'true'
-      uses: ./.github/actions/sarif-summary
+      uses: ./.github/actions/sarif-summary # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         title: "Roslyn analyzer findings"
         glob: "DotNet.sarif"
@@ -678,7 +678,7 @@ runs:
     ############################################################################################################
     - name: "Npm: Build"
       if: steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true'
-      uses: ./.github/actions/npm
+      uses: ./.github/actions/npm # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         build-version: "${{inputs.build-version}}"
         npm-content-package-wallet-password: "${{inputs.npm-content-package-wallet-password}}"
@@ -736,7 +736,7 @@ runs:
       if: |-
         steps.check_files.outputs.DOTNET_EXIST == 'true' &&
         steps.check_files.outputs.DOCKERFILE_EXIST == 'true'
-      uses: ./.github/actions/docker-build-to-registry
+      uses: ./.github/actions/docker-build-to-registry # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         deploy: "${{inputs.publish == 'true' && env.DEPLOY || 'false'}}"
         build-version: "${{inputs.build-version}}"
@@ -759,7 +759,7 @@ runs:
         inputs.sql-password != '' &&
         env.DEPLOY == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/database-deploy
+      uses: ./.github/actions/database-deploy # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         sql-server: "${{inputs.sql-server}}"
         sql-db: "${{inputs.sql-db}}"
@@ -794,7 +794,7 @@ runs:
         steps.docker_image.outputs.app-name != '' &&
         env.DEPLOY == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/dispatch-deploy
+      uses: ./.github/actions/dispatch-deploy # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         cloud-formation-stack: "${{inputs.cloud-formation-stack}}"
         cloud-formation-template-file: "cloudformation.json"
@@ -828,7 +828,7 @@ runs:
         steps.check_files.outputs.NPM_SIGNING_EXIST == 'true' &&
         env.DEPLOY == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/sleet
+      uses: ./.github/actions/sleet # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
@@ -842,7 +842,7 @@ runs:
         steps.build_tools.outputs.BUILD_ENV == 'true' &&
         inputs.create-release == 'true' &&
         inputs.publish == 'true'
-      uses: ./.github/actions/create-release
+      uses: ./.github/actions/create-release # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         github-token: "${{inputs.github-token}}"
         version: "${{inputs.build-version}}"
@@ -853,7 +853,7 @@ runs:
     ############################################################################################################
     - name: "Software Bill of materials"
       if: steps.build_tools.outputs.BUILD_ENV == 'true'
-      uses: ./.github/actions/sbom
+      uses: ./.github/actions/sbom # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         repo-visibility: "${{steps.repo-visibility.outputs.value}}"
         # The packages in dist are attested only when this run pushed them to a feed: the nuget publish (same
@@ -875,7 +875,7 @@ runs:
     # Upload Sarif files to GitHub
     ############################################################################################################
     - name: "Upload SARIF file for diagnostics"
-      uses: ./.github/actions/sarif
+      uses: ./.github/actions/sarif # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         repo-visibility: "${{steps.repo-visibility.outputs.value}}"
         repo-fork: >-
