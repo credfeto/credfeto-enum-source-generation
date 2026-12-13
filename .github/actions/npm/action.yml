@@ -252,7 +252,17 @@ runs:
             execFileSync('npm', args, { cwd: process.env.WORK_DIR, stdio: 'inherit' });
           } catch (error) {
             // error.message echoes the command line, so report only the exit code.
-            core.setFailed(`❌ npm ci failed with exit code ${error.status}`);
+            // A kill leaves error.status null, so the signal is reported instead; a process that could not be started
+            // at all (ENOENT, EACCES) has neither, so its error code is reported
+            let outcome;
+            if (error.signal) {
+              outcome = `was stopped by signal ${error.signal}`;
+            } else if (error.status != null) {
+              outcome = `failed with exit code ${error.status}`;
+            } else {
+              outcome = `could not be started (${error.code})`;
+            }
+            core.setFailed(`❌ npm ci ${outcome}`);
           }
 
     - name: "NPM: Build"
