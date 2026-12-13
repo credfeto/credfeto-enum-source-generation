@@ -256,6 +256,12 @@ Use the minimum depth and tag fetching the job requires:
 - **`fetch-tags: true`**: required only when the job reads, creates, or compares tags
 - **`clean: true`**: include on self-hosted runners; may be omitted on GitHub-hosted
 
+## zizmor (MANDATORY)
+
+- Any change to a workflow or composite action must leave a zizmor run clean: any finding fails the required `zizmor` check.
+- Fix findings rather than suppress them: `persist-credentials: false` on checkouts, untrusted values passed through `env:` rather than expression expansion inside scripts, actions pinned by SHA (see [Version Pinning](#version-pinning)), and minimal `permissions:` (see [Permissions](#permissions)).
+- Add an inline `# zizmor: ignore[<rule>] <reason>` only when a finding cannot be fixed, and always give the reason.
+
 ## Permissions
 
 - Declare `permissions:` at workflow level (default: `contents: read`).
