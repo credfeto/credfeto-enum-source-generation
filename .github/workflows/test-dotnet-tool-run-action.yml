@@ -64,7 +64,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility
+        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   test-dotnet-tool-run-action:
     needs: [repo-info]
@@ -118,54 +118,54 @@ jobs:
             core.addPath(stubDir);
 
       - name: "Omitted version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.Omitted"
 
       - name: "Empty version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.Empty"
           tool-version: ""
 
       - name: "Whitespace-only version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.Blank"
           tool-version: "  "
 
       - name: "Latest version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.Latest"
           tool-version: "latest"
 
       - name: "Upper-case latest version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.LatestUpper"
           tool-version: "LATEST"
 
       - name: "Whitespace-padded mixed-case latest version installs the latest"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.LatestPadded"
           tool-version: " Latest "
 
       - name: "Pinned version installs that version"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.Pinned"
           tool-version: "1.2.3"
 
       - name: "Whitespace-padded pinned version installs the trimmed version"
-        uses: ./.github/actions/dotnet-tool
+        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           tool-name: "Example.PinnedPadded"
           tool-version: " 1.2.3 "
 
       - name: "Multi-line arguments are passed one per line"
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -175,14 +175,14 @@ jobs:
             --lint
 
       - name: "Single argument without spaces is passed through"
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
           tool-arguments: "--lint"
 
       - name: "Single argument with spaces is passed through when opted out"
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -190,7 +190,7 @@ jobs:
           single-argument: "true"
 
       - name: "Padded timeout-minutes is accepted"
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -200,7 +200,7 @@ jobs:
       - name: "Zero timeout-minutes is rejected"
         id: zero-timeout
         continue-on-error: true
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -210,7 +210,7 @@ jobs:
       - name: "One-line multi-token arguments are rejected"
         id: one-line
         continue-on-error: true
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -219,7 +219,7 @@ jobs:
       - name: "One-line multi-token arguments without an option are rejected"
         id: one-line-plain
         continue-on-error: true
-        uses: ./.github/actions/dotnet-tool-run
+        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "sleet"
