@@ -451,7 +451,7 @@ runs:
           }
 
     - name: "Configure nuget feeds"
-      uses: ./.github/actions/nuget # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/nuget
       with:
         # Only self-hosted runners can reach the local caches, so the public, release and pre-release caches are all dropped elsewhere.
         nuget-public-restore-feed-cache: "${{runner.environment == 'self-hosted' && inputs.nuget-public-restore-feed-cache || ''}}"
