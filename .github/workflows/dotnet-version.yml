@@ -52,6 +52,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Check repo visibility"
         id: visibility
