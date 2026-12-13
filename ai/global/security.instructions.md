@@ -40,3 +40,7 @@
 
 - Scan dependencies for known vulnerabilities in CI; assess and resolve promptly.
 - Refer to local AI instructions for the project-specific scanning tool.
+
+## GitHub Actions Workflow Scanning
+
+- Scan GitHub Actions workflows and composite actions with zizmor in CI; a clean run is required, and any finding fails the check (see [zizmor](github-workflows.instructions.md#zizmor-mandatory)).
