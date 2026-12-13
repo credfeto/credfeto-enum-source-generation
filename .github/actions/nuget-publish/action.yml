@@ -98,12 +98,25 @@ runs:
             fs.copyFileSync(file, path.join(dist, path.basename(file)));
           }
 
+    # Runs on every pack, including builds that do not publish (empty nuget-feed-type), so a tool pointer with a
+    # missing or invalid RID package is caught as soon as it is built rather than at release time
+    - name: "Dotnet: Verify tool RID packages"
+      id: verify-rid-packages
+      uses: ./.github/actions/verify-tool-rid-packages
+      with:
+        package-directory: "${{github.workspace}}/dist"
+
+    # RID packages are pushed first, so a feed accepts them before the tool pointer package that points at them. On
+    # nuget.org validation and indexing run asynchronously after a push, so this narrows the window in which a pointer
+    # can be installable before its RID packages; it does not guarantee they become installable in that order
     - name: "Dotnet: Publish Packages to Nuget (Trusted Publishing)"
       if: inputs.nuget-feed-type == 'NUGET'
       uses: ./.github/actions/nuget-trusted-publish
       with:
         nuget-feed: "${{inputs.nuget-feed}}"
         nuget-username: "${{inputs.nuget-username}}"
+        first-packages: "${{steps.verify-rid-packages.outputs.rid-packages}}"
+        remaining-packages: "${{steps.verify-rid-packages.outputs.other-packages}}"
 
     - name: "Dotnet: Publish Packages using sleet"
       if: inputs.nuget-feed-type == 'SLEET'
@@ -112,3 +125,5 @@ runs:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
         dotnet-tool-sleet-version: "${{inputs.dotnet-tool-sleet-version}}"
+        first-packages: "${{steps.verify-rid-packages.outputs.rid-packages}}"
+        remaining-packages: "${{steps.verify-rid-packages.outputs.other-packages}}"
