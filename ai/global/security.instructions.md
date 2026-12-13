@@ -20,6 +20,12 @@
 
 - Validate all external input (user input, API requests, file contents, env vars, message queues) at the entry boundary before use.
 - Reject input that does not conform to the expected shape, type, range, or format; never silently fix or guess malformed input.
+- Cover the code that parses or validates external input with property-based tests, and with a coverage-guided fuzz harness where the input is complex or binary, as [Fuzz Testing](code-quality.instructions.md#fuzz-testing-mandatory) describes.
+
+### Fuzz Findings on Untrusted Input
+
+- A crash, hang, unbounded memory use or unexpected exception that a property-based test or fuzz run finds in code reachable from untrusted input is a security bug, not only a correctness bug: it is at least a denial of service.
+- Fix it as [Fuzz Findings Become Regression Tests](code-quality.instructions.md#fuzz-findings-become-regression-tests) describes. When it is outside the current change, raise it as [Reporting Security Bugs Found by Agents](#reporting-security-bugs-found-by-agents) describes, with the minimised input and the seed or crash file name needed to reproduce it.
 
 ## Output Sanitisation
 
