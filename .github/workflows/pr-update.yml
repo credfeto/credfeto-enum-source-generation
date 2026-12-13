@@ -61,7 +61,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility
+        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   info:
     needs: [repo-info]
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
 
       - name: "Add Labels"
-        uses: ./.github/actions/sync-labels
+        uses: ./.github/actions/sync-labels # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           pr-number: "${{github.event.pull_request.number}}"
@@ -164,6 +164,6 @@ jobs:
           !github.event.pull_request.assignee.login
           && github.event_name == 'pull_request'
           && ( github.event.action == 'opened' || github.event.action == 'reopened')
-        uses: ./.github/actions/assign-pr-to-creator
+        uses: ./.github/actions/assign-pr-to-creator # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
