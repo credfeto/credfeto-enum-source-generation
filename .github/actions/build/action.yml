@@ -808,6 +808,20 @@ runs:
         docker-container-registry: "${{inputs.docker-container-registry}}"
         github-token: "${{inputs.github-token}}"
 
+    # The npm build ships as a store-signed content package pushed by Sleet, never by npm publish, so it is attested as
+    # a file rather than with npm publish --provenance. Same condition as the deploy below, plus the package name the
+    # npm action needs to build the package at all.
+    - name: "Dotnet: Attest NPM content package build provenance"
+      if: |-
+        (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true') &&
+        steps.check_files.outputs.NPM_SIGNING_EXIST == 'true' &&
+        inputs.project-to-publish != '' &&
+        env.DEPLOY == 'true' &&
+        inputs.publish == 'true'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: "${{github.workspace}}/dist/${{inputs.project-to-publish}}-${{inputs.build-version}}.nupkg"
+
     - name: "Dotnet: NPM Deploy"
       if: |-
         (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true') &&
@@ -842,6 +856,20 @@ runs:
       uses: ./.github/actions/sbom
       with:
         repo-visibility: "${{steps.repo-visibility.outputs.value}}"
+        # The packages in dist are attested only when this run pushed them to a feed: the nuget publish (same
+        # condition as the nuget-feed-type passed to the dotnet build) or the NPM content package deploy. A published
+        # image carries the SBOM BuildKit attaches to it instead.
+        attest-subject-path: >-
+          ${{inputs.publish == 'true'
+          && ((steps.check_files.outputs.DOTNET_EXIST == 'true'
+          && inputs.nuget-pack == 'true'
+          && (inputs.nuget-feed-type == 'NUGET' || inputs.nuget-feed-type == 'SLEET'))
+          || ((steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true')
+          && steps.check_files.outputs.NPM_SIGNING_EXIST == 'true'
+          && inputs.project-to-publish != ''
+          && env.DEPLOY == 'true'))
+          && format('{0}/dist/*.nupkg', github.workspace)
+          || ''}}
 
     ############################################################################################################
     # Upload Sarif files to GitHub
