@@ -1,0 +1,6 @@
+--- # zizmor configuration
+# Maintain in repo: funfair-server-template
+rules:
+  self-repository:
+    # actionlint rejects the $/ form zizmor wants for local actions ("ref is missing").
+    disable: true
