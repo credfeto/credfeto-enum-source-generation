@@ -166,14 +166,14 @@ jobs:
           persist-credentials: false
 
       - name: "Check Required Secrets"
-        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-required-secret
         with:
           secret-name: "SOURCE_PUSH_TOKEN"
           secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
 
       - name: "Find Existing PR"
         id: find-pull-request
-        uses: ./.github/actions/find-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/find-pull-request
         with:
           branch: "${{env.BRANCH}}"
 
@@ -198,7 +198,7 @@ jobs:
           steps.find-pull-request.outputs.number == ''
           && matrix.ahead != 0
           && matrix.dayssinceupdate > 7
-        uses: ./.github/actions/read-file # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/read-file
         with:
           path: "./.github/PULL_REQUEST_TEMPLATE.md"
 
@@ -207,7 +207,7 @@ jobs:
           steps.find-pull-request.outputs.number == ''
           && matrix.ahead != 0
           && matrix.dayssinceupdate > 7
-        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-required-secret
         with:
           secret-name: "PR_CREATE_TOKEN"
           secret-value: "${{secrets.PR_CREATE_TOKEN}}"
@@ -218,7 +218,7 @@ jobs:
           steps.find-pull-request.outputs.number == ''
           && matrix.ahead != 0
           && matrix.dayssinceupdate > 7
-        uses: ./.github/actions/create-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/create-pull-request
         with:
           github-token: "${{secrets.PR_CREATE_TOKEN}}"
           source-branch: "${{matrix.branch}}"
@@ -247,7 +247,7 @@ jobs:
 
       - name: "Update PR Labels"
         if: steps.open-pr.outputs.pr-number != ''
-        uses: ./.github/actions/sync-labels # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/sync-labels
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           pr-number: "${{steps.open-pr.outputs.pr-number}}"
@@ -257,7 +257,7 @@ jobs:
           steps.find-pull-request.outputs.number == ''
           && matrix.ahead == 0
           && matrix.dayssinceupdate > 60
-        uses: ./.github/actions/delete-branch # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/delete-branch
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           branch: "${{matrix.branch}}"
