@@ -83,6 +83,7 @@ jobs:
           clean: true
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       - name: "Setup Build Cache"
         uses: ./.github/actions/setup-build-cache
@@ -178,6 +179,7 @@ jobs:
           clean: true
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       - name: "Setup Build Cache"
         uses: ./.github/actions/setup-build-cache
