@@ -10,9 +10,9 @@ concurrency:
   group: "${{github.workflow}}-${{github.ref}}"
   cancel-in-progress: false
 
+# Read-only by default: issues: write is granted only to the job that opens the update issue.
 permissions:
   contents: read
-  issues: write
 
 jobs:
   repo-info:
@@ -49,12 +49,16 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility
+        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   check-composite-action-versions:
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
+    # Sort order: alphabetical, ascending, case-insensitive
+    permissions:
+      contents: read
+      issues: write
 
     steps:
       - name: "Initialise Workspace"
@@ -77,12 +81,12 @@ jobs:
           persist-credentials: false
 
       - name: "Check Required Secrets"
-        uses: ./.github/actions/check-required-secret
+        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           secret-name: "SOURCE_PUSH_TOKEN"
           secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
 
       - name: "Check Composite Action Versions"
-        uses: ./.github/actions/check-composite-action-versions
+        uses: ./.github/actions/check-composite-action-versions # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
