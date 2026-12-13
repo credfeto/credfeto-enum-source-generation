@@ -269,6 +269,55 @@ Use the minimum depth and tag fetching the job requires:
 - Check required secrets with an explicit `run:` step before any dependent operation; fail fast with a clear error.
 - YAML lists in workflow and action files follow [List Sort Order Comments](code-quality.instructions.md#list-sort-order-comments-mandatory).
 
+## Scheduled Fuzz Job
+
+A repository with coverage-guided fuzz harnesses may add a scheduled workflow that runs them for longer than a local run can. The job is optional; the policy it serves is [Fuzz Testing](code-quality.instructions.md#fuzz-testing-mandatory).
+
+- Trigger it on `schedule:` and `workflow_dispatch:` only, never on `push:` or `pull_request:`, so it never runs as a PR check.
+- Never make it a required check; a fuzz run never gates merge.
+- Run each harness with libFuzzer's `-max_total_time=600` (10 minutes) and `-artifact_prefix=fuzz/artifacts/`, and set the job's `timeout-minutes:` to the total of the harness time boxes plus the build time, so a hang cannot hold a runner.
+- Upload crash files with `actions/upload-artifact` in a step with `if: failure()`, so a finding can be reproduced locally.
+- Keep `permissions:` at `contents: read`. The job never pushes, opens a PR or raises an issue itself: whoever reads the failed run turns the finding into a regression test as [Fuzz Findings Become Regression Tests](code-quality.instructions.md#fuzz-findings-become-regression-tests) describes.
+
+```yaml
+name: "Fuzz"
+
+on:
+  schedule:
+    # Sort order: alphabetical, ascending, case-insensitive
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Sort order: execution order
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@<sha> # vX.Y.Z
+        with:
+          fetch-depth: 1
+
+      - name: "Run fuzz harness"
+        shell: bash
+        run: |
+          <runtime setup, build and harness command with -max_total_time=600 -artifact_prefix=fuzz/artifacts/>
+
+      - name: "Upload crash files"
+        if: failure()
+        uses: actions/upload-artifact@<sha> # vX.Y.Z
+        with:
+          name: "fuzz-crashes"
+          path: "fuzz/artifacts/"
+          if-no-files-found: "ignore"
+```
+
+Replace each `<sha> # vX.Y.Z` with the current release as [Version Pinning](#version-pinning) describes.
+
 ## Collapsing Multi-Step Groups
 
 Before extracting into a composite action, consider collapsing into a **single `actions/github-script` step**. If the logic fits in 20 to 30 lines with no reuse value, collapsing is preferable.
