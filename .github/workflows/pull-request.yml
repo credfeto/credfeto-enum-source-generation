@@ -50,7 +50,7 @@ jobs:
 
       - name: "Find PR For branch"
         id: findPr
-        uses: ./.github/actions/find-pull-request
+        uses: ./.github/actions/find-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           branch: "${{github.ref_name}}"
 
@@ -67,7 +67,7 @@ jobs:
       - name: "Read PR Template"
         id: pr-template
         if: steps.findPr.outputs.number == ''
-        uses: ./.github/actions/read-file
+        uses: ./.github/actions/read-file # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           path: "./.github/PULL_REQUEST_TEMPLATE.md"
 
@@ -96,7 +96,7 @@ jobs:
 
       - name: "Check Required Secrets"
         if: steps.findPr.outputs.number == ''
-        uses: ./.github/actions/check-required-secret
+        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           secret-name: "SOURCE_PUSH_TOKEN"
           secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
@@ -125,7 +125,7 @@ jobs:
 
       - name: "Check Required Secrets"
         if: steps.findPr.outputs.number == ''
-        uses: ./.github/actions/check-required-secret
+        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           secret-name: "PR_CREATE_TOKEN"
           secret-value: "${{secrets.PR_CREATE_TOKEN}}"
@@ -133,7 +133,7 @@ jobs:
       - name: "Create Pull Request"
         id: open-pr
         if: steps.findPr.outputs.number == ''
-        uses: ./.github/actions/create-pull-request
+        uses: ./.github/actions/create-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.PR_CREATE_TOKEN}}"
           destination-branch: "main"
@@ -168,7 +168,7 @@ jobs:
 
       - name: "Sync Labels"
         if: steps.findPr.outputs.number == ''
-        uses: ./.github/actions/sync-labels
+        uses: ./.github/actions/sync-labels # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           pr-number: "${{steps.open-pr.outputs.pr-number}}"
