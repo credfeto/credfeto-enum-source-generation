@@ -1,0 +1,154 @@
+--- # Commit changed files and push them to a branch
+# Maintain in repo: funfair-server-template
+name: "Commit"
+description: "Commits changed files matching a pattern and pushes them to a branch, optionally creating the branch"
+
+inputs:
+  commit-message:
+    description: "Commit message"
+    required: false
+    default: "Apply automatic changes"
+  branch:
+    description: "Branch to commit to and push"
+    required: true
+  user-name:
+    description: "Name used as the commit author and committer"
+    required: true
+  user-email:
+    description: "Email used as the commit author and committer"
+    required: false
+    default: "credfeto@users.noreply.github.com"
+  file-pattern:
+    description: "Space-separated file pattern passed to git add"
+    required: false
+    default: "."
+  create-branch:
+    description: "Create the branch if it does not exist: true or false (case-insensitive)"
+    required: false
+    default: "false"
+  repository:
+    description: "Path to the local git repository to commit in"
+    required: false
+    default: "."
+  skip-dirty-check:
+    description: "Commit even when git status reports no changes: true or false (case-insensitive)"
+    required: false
+    default: "false"
+  push-token:
+    # Only takes effect when actions/checkout ran with persist-credentials: false; otherwise the
+    # credentials checkout persisted are sent first and this token is never asked for.
+    description: "Token to push with through a temporary credential helper; empty uses the credentials already configured"
+    required: false
+    default: ""
+
+outputs:
+  changes-detected:
+    description: "Whether any changes were committed: true or false"
+    value: "${{steps.commit.outputs.changes_detected}}"
+  commit-hash:
+    description: "Full hash of the created commit, or empty when nothing was committed"
+    value: "${{steps.commit.outputs.commit_hash}}"
+
+runs:
+  using: composite
+  steps:
+    - name: "Validate inputs"
+      id: validate
+      shell: bash
+      env:
+        BRANCH: "${{inputs.branch}}"
+        USER_NAME: "${{inputs.user-name}}"
+        USER_EMAIL: "${{inputs.user-email}}"
+        COMMIT_MESSAGE: "${{inputs.commit-message}}"
+        FILE_PATTERN: "${{inputs.file-pattern}}"
+        CREATE_BRANCH: "${{inputs.create-branch}}"
+        SKIP_DIRTY_CHECK: "${{inputs.skip-dirty-check}}"
+        REPOSITORY: "${{inputs.repository}}"
+      run: |
+        failed=0
+
+        fail() {
+          echo "::error::❌ $1"
+          failed=1
+        }
+
+        normalise_boolean() {
+          local value="${2,,}"
+          if [ "$value" != "true" ] && [ "$value" != "false" ]; then
+            fail "$1 must be true or false"
+            value="false"
+          fi
+          echo "$1=$value" >> "$GITHUB_OUTPUT"
+        }
+
+        if [ -z "$BRANCH" ]; then
+          fail "branch is required"
+        elif ! git check-ref-format --branch "$BRANCH" > /dev/null 2>&1; then
+          fail "branch is not a valid git branch name"
+        fi
+
+        if [ -z "$USER_NAME" ]; then
+          fail "user-name is required"
+        elif [[ "$USER_NAME" == *[$'\r\n<>']* ]]; then
+          fail "user-name must not contain newlines or angle brackets"
+        fi
+
+        if [ -z "$USER_EMAIL" ]; then
+          fail "user-email must not be empty"
+        elif [[ "$USER_EMAIL" == *[$'\r\n<> ']* ]]; then
+          fail "user-email must not contain whitespace or angle brackets"
+        fi
+
+        if [ -z "$COMMIT_MESSAGE" ]; then
+          fail "commit-message must not be empty"
+        fi
+
+        if [ -z "$FILE_PATTERN" ]; then
+          fail "file-pattern must not be empty"
+        fi
+
+        if [ ! -d "$REPOSITORY" ]; then
+          fail "repository must be an existing directory"
+        fi
+
+        normalise_boolean "create-branch" "$CREATE_BRANCH"
+        normalise_boolean "skip-dirty-check" "$SKIP_DIRTY_CHECK"
+
+        if [ "$failed" -ne 0 ]; then
+          exit 1
+        fi
+
+    - name: "Configure push credentials"
+      if: inputs.push-token != ''
+      shell: bash
+      env:
+        REPOSITORY: "${{inputs.repository}}"
+      # The helper reads the token from the environment at push time, so it is never written to git config.
+      run: |
+        git -C "$REPOSITORY" config --local credential.https://github.com.helper ""
+        # shellcheck disable=SC2016
+        git -C "$REPOSITORY" config --local --add credential.https://github.com.helper \
+          '!f() { echo "username=x-access-token"; echo "password=${PUSH_TOKEN}"; }; f'
+
+    - name: "Commit and push"
+      id: commit
+      uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7.3.1
+      env:
+        PUSH_TOKEN: "${{inputs.push-token}}"
+      with:
+        commit_message: "${{inputs.commit-message}}"
+        branch: "${{inputs.branch}}"
+        file_pattern: "${{inputs.file-pattern}}"
+        repository: "${{inputs.repository}}"
+        commit_user_name: "${{inputs.user-name}}"
+        commit_user_email: "${{inputs.user-email}}"
+        commit_author: "${{inputs.user-name}} <${{inputs.user-email}}>"
+        skip_dirty_check: "${{steps.validate.outputs.skip-dirty-check}}"
+        create_branch: "${{steps.validate.outputs.create-branch}}"
+
+    - name: "Remove push credentials"
+      if: always() && inputs.push-token != ''
+      shell: bash
+      env:
+        REPOSITORY: "${{inputs.repository}}"
+      run: git -C "$REPOSITORY" config --local --unset-all credential.https://github.com.helper || true
