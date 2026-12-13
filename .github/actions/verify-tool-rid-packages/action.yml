@@ -1,0 +1,255 @@
+--- # Verify that every RID-specific dotnet tool pointer package has its RID packages alongside it
+# Maintain in repo: funfair-server-template
+name: "Verify tool RID packages"
+description: >-
+  Fails if a dotnet tool pointer package (one whose DotnetToolSettings.xml lists RuntimeIdentifierPackage entries)
+  is missing any of the RID-specific packages it points at, at the same version, in the package directory
+inputs:
+  package-directory:
+    description: "Directory holding the .nupkg files to check"
+    required: true
+outputs:
+  rid-packages:
+    description: >-
+      Absolute paths of the packages a pointer package names as its RID packages, sorted, one per line;
+      push these before other-packages so a feed accepts them before the pointer (nuget.org indexes packages
+      asynchronously, so this does not guarantee the order in which they become installable)
+    value: "${{steps.verify.outputs.rid-packages}}"
+  other-packages:
+    description: "Absolute paths of every other package (pointers, libraries and plain tools), sorted, one per line"
+    value: "${{steps.verify.outputs.other-packages}}"
+
+runs:
+  using: "composite"
+  steps:
+
+    - name: "Verify tool RID packages"
+      id: verify
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        PACKAGE_DIRECTORY: "${{inputs.package-directory}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const zlib = require('node:zlib');
+
+          const END_OF_CENTRAL_DIRECTORY_SIGNATURE = 0x06054b50;
+          const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
+          const LOCAL_FILE_HEADER_SIGNATURE = 0x04034b50;
+          const END_OF_CENTRAL_DIRECTORY_SIZE = 22;
+          const MAX_ZIP_COMMENT_SIZE = 0xffff;
+          const ZIP64_ENTRY_COUNT_MARKER = 0xffff;
+          const ZIP64_OFFSET_MARKER = 0xffffffff;
+          const COMPRESSION_STORED = 0;
+          const COMPRESSION_DEFLATED = 8;
+
+          const toolSettingsPattern = /^tools\/[^/]+\/any\/DotnetToolSettings\.xml$/i;
+          const nuspecPattern = /^[^/]+\.nuspec$/i;
+
+          function findEndOfCentralDirectory(buffer) {
+            // The record is followed by a comment of up to 64KB, so scan backwards for its signature
+            const lowest = Math.max(0, buffer.length - END_OF_CENTRAL_DIRECTORY_SIZE - MAX_ZIP_COMMENT_SIZE);
+            for (let offset = buffer.length - END_OF_CENTRAL_DIRECTORY_SIZE; offset >= lowest; offset--) {
+              if (buffer.readUInt32LE(offset) === END_OF_CENTRAL_DIRECTORY_SIGNATURE) {
+                return offset;
+              }
+            }
+
+            throw new Error('end of central directory record not found');
+          }
+
+          function readZipEntries(buffer) {
+            const endOfCentralDirectory = findEndOfCentralDirectory(buffer);
+            const entryCount = buffer.readUInt16LE(endOfCentralDirectory + 10);
+            let offset = buffer.readUInt32LE(endOfCentralDirectory + 16);
+
+            if (entryCount === ZIP64_ENTRY_COUNT_MARKER || offset === ZIP64_OFFSET_MARKER) {
+              throw new Error('ZIP64 archives are not supported');
+            }
+
+            const entries = [];
+            for (let index = 0; index < entryCount; index++) {
+              if (buffer.readUInt32LE(offset) !== CENTRAL_DIRECTORY_SIGNATURE) {
+                throw new Error(`invalid central directory entry at offset ${offset}`);
+              }
+
+              const nameLength = buffer.readUInt16LE(offset + 28);
+              const extraLength = buffer.readUInt16LE(offset + 30);
+              const commentLength = buffer.readUInt16LE(offset + 32);
+
+              entries.push({
+                name: buffer.toString('utf8', offset + 46, offset + 46 + nameLength),
+                method: buffer.readUInt16LE(offset + 10),
+                compressedSize: buffer.readUInt32LE(offset + 20),
+                localHeaderOffset: buffer.readUInt32LE(offset + 42),
+              });
+
+              offset += 46 + nameLength + extraLength + commentLength;
+            }
+
+            return entries;
+          }
+
+          function readEntryText(buffer, entry) {
+            const header = entry.localHeaderOffset;
+            if (buffer.readUInt32LE(header) !== LOCAL_FILE_HEADER_SIGNATURE) {
+              throw new Error(`invalid local file header for ${entry.name}`);
+            }
+
+            // Sizes come from the central directory because the local header holds zeros when a data descriptor is used
+            const dataStart = header + 30 + buffer.readUInt16LE(header + 26) + buffer.readUInt16LE(header + 28);
+            const data = buffer.subarray(dataStart, dataStart + entry.compressedSize);
+
+            if (entry.method === COMPRESSION_STORED) {
+              return data.toString('utf8');
+            }
+
+            if (entry.method === COMPRESSION_DEFLATED) {
+              return zlib.inflateRawSync(data).toString('utf8');
+            }
+
+            throw new Error(`unsupported compression method ${entry.method} for ${entry.name}`);
+          }
+
+          function readAttribute(element, name) {
+            const match = element.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`));
+            return match ? match[2] : undefined;
+          }
+
+          function readRuntimeIdentifierPackages(toolSettings) {
+            const elements = toolSettings.match(/<RuntimeIdentifierPackage\b[^>]*>/g) ?? [];
+            return elements.map((element) => ({
+              runtimeIdentifier: readAttribute(element, 'RuntimeIdentifier'),
+              id: readAttribute(element, 'Id'),
+            }));
+          }
+
+          function readElement(xml, name) {
+            const match = xml.match(new RegExp(`<${name}>\\s*([^<]+?)\\s*</${name}>`, 'i'));
+            return match ? match[1] : undefined;
+          }
+
+          function readPackage(file) {
+            const buffer = fs.readFileSync(file);
+            const entries = readZipEntries(buffer);
+
+            const nuspecEntry = entries.find((entry) => nuspecPattern.test(entry.name));
+            if (!nuspecEntry) {
+              throw new Error('no root .nuspec found');
+            }
+
+            const nuspec = readEntryText(buffer, nuspecEntry);
+            const id = readElement(nuspec, 'id');
+            const version = readElement(nuspec, 'version');
+            if (!id || !version) {
+              throw new Error(`no <id> or <version> element in ${nuspecEntry.name}`);
+            }
+
+            // A multi-targeted pointer has one settings file per target framework, each listing its own RID packages
+            const runtimeIdentifierPackages = new Map();
+            const invalidElements = [];
+            for (const toolSettingsEntry of entries.filter((entry) => toolSettingsPattern.test(entry.name))) {
+              for (const element of readRuntimeIdentifierPackages(readEntryText(buffer, toolSettingsEntry))) {
+                if (!element.id || !element.runtimeIdentifier) {
+                  invalidElements.push(`${toolSettingsEntry.name} has a RuntimeIdentifierPackage without an Id or RuntimeIdentifier`);
+                  continue;
+                }
+
+                runtimeIdentifierPackages.set(element.id.toLowerCase(), element);
+              }
+            }
+
+            return { id, version, runtimeIdentifierPackages: [...runtimeIdentifierPackages.values()], invalidElements };
+          }
+
+          // NuGet compares versions after normalising them: build metadata dropped, leading zeros removed from each
+          // number, a zero fourth part dropped and the prerelease label compared case-insensitively
+          function normaliseVersion(version) {
+            const [withoutMetadata] = version.split('+');
+            const prereleaseStart = withoutMetadata.indexOf('-');
+            const release = prereleaseStart === -1 ? withoutMetadata : withoutMetadata.slice(0, prereleaseStart);
+            const prerelease = prereleaseStart === -1 ? '' : withoutMetadata.slice(prereleaseStart).toLowerCase();
+
+            const parts = release.split('.').map((part) => String(Number(part)));
+            while (parts.length < 3) {
+              parts.push('0');
+            }
+
+            if (parts.length === 4 && parts[3] === '0') {
+              parts.pop();
+            }
+
+            return `${parts.join('.')}${prerelease}`;
+          }
+
+          const identityKey = (id, version) => `${id.toLowerCase()} ${normaliseVersion(version)}`;
+
+          const packageDirectory = process.env.PACKAGE_DIRECTORY;
+          const packageFiles = fs.readdirSync(packageDirectory)
+            .filter((name) => name.toLowerCase().endsWith('.nupkg'))
+            .sort();
+
+          // A RID package is matched by the id and version in its own nuspec, never by its file name, because file
+          // names carry the normalised version while a pointer's nuspec may hold build metadata or a zero fourth part
+          const pointers = [];
+          const filesByIdentity = new Map();
+          const unreadable = [];
+          const problems = [];
+          for (const packageFile of packageFiles) {
+            let packageInfo;
+            try {
+              packageInfo = readPackage(path.join(packageDirectory, packageFile));
+            } catch (error) {
+              // Pointer packages are small plain archives, so one this reader cannot parse (ZIP64, other compression)
+              // is a large library or RID package; it stays in other-packages rather than failing the build
+              core.warning(`⚠️ Could not read ${packageFile}, so it is treated as not a tool pointer: ${error.message}`);
+              unreadable.push(packageFile);
+              continue;
+            }
+
+            const key = identityKey(packageInfo.id, packageInfo.version);
+            filesByIdentity.set(key, [...(filesByIdentity.get(key) ?? []), packageFile]);
+            for (const invalidElement of packageInfo.invalidElements) {
+              problems.push(`${packageFile}: ${invalidElement}`);
+            }
+
+            if (packageInfo.runtimeIdentifierPackages.length > 0) {
+              pointers.push({ packageFile, ...packageInfo });
+            }
+          }
+
+          const runtimeIdentifierPackageFiles = new Set();
+          for (const { packageFile, version, runtimeIdentifierPackages } of pointers) {
+            for (const { runtimeIdentifier, id } of runtimeIdentifierPackages) {
+              const files = filesByIdentity.get(identityKey(id, version)) ?? [];
+              if (files.length === 0) {
+                problems.push(`${packageFile}: RID '${runtimeIdentifier}' expects ${id} ${version}, which is missing`);
+              }
+
+              for (const file of files) {
+                runtimeIdentifierPackageFiles.add(file);
+              }
+            }
+          }
+
+          const isRuntimeIdentifierPackage = (name) => runtimeIdentifierPackageFiles.has(name);
+          const toPathList = (names) => names.map((name) => path.join(packageDirectory, name)).join('\n');
+          core.setOutput('rid-packages', toPathList(packageFiles.filter(isRuntimeIdentifierPackage)));
+          core.setOutput('other-packages', toPathList(packageFiles.filter((name) => !isRuntimeIdentifierPackage(name))));
+
+          if (problems.length > 0) {
+            // An unreadable package cannot be matched, so a RID package that is present but unreadable shows as missing
+            const unreadableNote = unreadable.length > 0
+              ? `\nThese packages could not be read, so a missing RID package may be one of them: ${unreadable.join(', ')}`
+              : '';
+            core.setFailed(`❌ Tool RID package check failed in ${packageDirectory}:\n${problems.join('\n')}${unreadableNote}`);
+            return;
+          }
+
+          if (pointers.length === 0) {
+            core.info(`ℹ️ No tool pointer packages found in ${packageDirectory}, so there are no RID packages to check`);
+            return;
+          }
+
+          core.info(`✅ Checked ${pointers.length} tool pointer package(s); found all ${runtimeIdentifierPackageFiles.size} RID package(s)`);
