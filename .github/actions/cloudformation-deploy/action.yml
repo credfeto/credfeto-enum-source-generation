@@ -148,7 +148,17 @@ runs:
               '--tags', `App=${stack}`, `Version=${process.env.BUILD_VERSION}`,
             ], { stdio: 'inherit' });
           } catch (error) {
-            core.setFailed(`❌ AWS Cloudformation deploy failed with exit code ${error.status}`);
+            // A kill leaves error.status null, so the signal is reported instead; a process that could not be started
+            // at all (ENOENT, EACCES) has neither, so its error code is reported
+            let outcome;
+            if (error.signal) {
+              outcome = `was stopped by signal ${error.signal}`;
+            } else if (error.status != null) {
+              outcome = `failed with exit code ${error.status}`;
+            } else {
+              outcome = `could not be started (${error.code})`;
+            }
+            core.setFailed(`❌ AWS Cloudformation deploy ${outcome}`);
             return;
           }
 
