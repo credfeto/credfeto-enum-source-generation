@@ -136,7 +136,7 @@ jobs:
 
       - name: "Setup Build Cache"
         if: *trusted-run
-        uses: ./.github/actions/setup-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/setup-build-cache
         with:
           use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
           nuget-baget-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -146,7 +146,7 @@ jobs:
 
       - name: "Install Build tools"
         if: *trusted-run
-        uses: ./.github/actions/build-tools # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/build-tools
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           nuget-public-restore-feed-cache: "${{env.NUGET_BAGET_CACHE}}"
@@ -159,7 +159,7 @@ jobs:
 
       - name: "Get Unique Build Number"
         if: *trusted-run
-        uses: ./.github/actions/build-version # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/build-version
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           allocation-timeout-seconds: "${{vars.BUILD_NUMBER_ALLOCATION_TIMEOUT_SECONDS || '900'}}"
@@ -346,7 +346,7 @@ jobs:
 
       - name: "Setup Build Cache"
         if: env.SKIP_BUILD != 'true'
-        uses: ./.github/actions/setup-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/setup-build-cache
         with:
           use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
           nuget-baget-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -362,7 +362,7 @@ jobs:
       # fork version.
       - name: "Build and deploy"
         if: env.SKIP_BUILD != 'true'
-        uses: ./.github/actions/build # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/build
         with:
           production-build: "false"
           publish: "${{env.NO_PUBLISH != 'true'}}"
