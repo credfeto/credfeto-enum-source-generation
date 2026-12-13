@@ -34,7 +34,7 @@ runs:
   steps:
     - name: "Check Required Secrets: docker-container-registry"
       if: inputs.deploy == 'true'
-      uses: ./.github/actions/check-required-secret
+      uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         secret-name: "docker-container-registry"
         secret-value: "${{inputs.docker-container-registry}}"
@@ -51,11 +51,11 @@ runs:
 
     - name: "Move docker build cache (test)"
       if: steps.build-test.outcome == 'success'
-      uses: ./.github/actions/move-docker-build-cache
+      uses: ./.github/actions/move-docker-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
     ## Run docker image tests
     - name: "Run docker image tests"
-      uses: ./.github/actions/docker-image-test
+      uses: ./.github/actions/docker-image-test # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         app-owner: "${{inputs.app-owner}}"
         app-name: "${{inputs.app-name}}"
@@ -88,4 +88,4 @@ runs:
 
     - name: "Move docker build cache (deploy)"
       if: steps.build-with-tags.outcome == 'success'
-      uses: ./.github/actions/move-docker-build-cache
+      uses: ./.github/actions/move-docker-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
