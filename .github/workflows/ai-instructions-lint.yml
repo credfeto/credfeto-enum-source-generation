@@ -36,6 +36,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Check instruction numbering"
         uses: ./.github/actions/check-instructions-numbering
