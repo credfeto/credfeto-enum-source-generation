@@ -63,7 +63,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility
+        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
   test-check-no-file-actions:
     needs: [repo-info]
@@ -123,15 +123,15 @@ jobs:
             git(['add', '-f', '--', 'ignoré.log']);
 
       - name: "Clean fixture: no case sensitivity conflicts"
-        uses: ./template/.github/actions/check-no-case-sensitivity-conflicts
+        uses: ./template/.github/actions/check-no-case-sensitivity-conflicts # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
       - name: "Clean fixture: excluded non-ASCII ignored file is allowed"
-        uses: ./template/.github/actions/check-no-ignored-files
+        uses: ./template/.github/actions/check-no-ignored-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           extra-excluded-files: "ignoré.log"
 
       - name: "Clean fixture: no prohibited files"
-        uses: ./template/.github/actions/check-no-prohibited-files
+        uses: ./template/.github/actions/check-no-prohibited-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
       - name: "Add offending files to fixture repository"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -155,19 +155,19 @@ jobs:
       - name: "Offending fixture: non-ASCII case sensitivity conflict"
         id: case-conflict
         continue-on-error: true
-        uses: ./template/.github/actions/check-no-case-sensitivity-conflicts
+        uses: ./template/.github/actions/check-no-case-sensitivity-conflicts # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
       - name: "Offending fixture: quote-containing ignored file"
         id: ignored-file
         continue-on-error: true
-        uses: ./template/.github/actions/check-no-ignored-files
+        uses: ./template/.github/actions/check-no-ignored-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           extra-excluded-files: "ignoré.log"
 
       - name: "Offending fixture: prohibited file in oddly named directory"
         id: prohibited-file
         continue-on-error: true
-        uses: ./template/.github/actions/check-no-prohibited-files
+        uses: ./template/.github/actions/check-no-prohibited-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
 
       - name: "Assert offending files were detected"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
