@@ -46,6 +46,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Find PR For branch"
         id: findPr
