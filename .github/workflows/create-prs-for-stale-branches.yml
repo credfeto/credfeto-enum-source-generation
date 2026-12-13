@@ -62,6 +62,7 @@ jobs:
           fetch-depth: 0
           ref: "main"
           repository: "${{github.repository}}"
+          persist-credentials: false
 
       - name: "Create matrix of branches"
         id: set-matrix
@@ -162,6 +163,7 @@ jobs:
           clean: true
           ref: "main"
           repository: "${{github.repository}}"
+          persist-credentials: false
 
       - name: "Check Required Secrets"
         uses: ./.github/actions/check-required-secret
