@@ -18,14 +18,14 @@ runs:
   using: "composite"
   steps:
     - name: "Install Dotnet code analysis overrides tool"
-      uses: ./.github/actions/dotnet-tool
+      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         tool-name: "Credfeto.DotNet.Code.Analysis.Overrides.Cmd"
         tool-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
 
     - name: "Dotnet: Override code analysis settings (Pre-Release)"
       if: inputs.release == 'false'
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}/src"
         tool-name: "code-analysis"
@@ -38,7 +38,7 @@ runs:
 
     - name: "Dotnet: Override code analysis settings (Release)"
       if: inputs.release == 'true'
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}/src"
         tool-name: "code-analysis"
