@@ -29,11 +29,14 @@ jobs:
   approve-dependabot:
     # github.actor alone is not enough: an event Dependabot causes in a fork can make it the actor on a
     # fork PR, and this job must never approve or auto-merge a fork PR, so the PR head must also be in
-    # this repository. A PR whose head repository was deleted has a null head.repo, so the comparison
-    # is false and the job is skipped.
-    if: |-
+    # this repository and the PR must have been opened by Dependabot. A PR whose head repository was
+    # deleted has a null head.repo, so the comparison is false and the job is skipped. The actor check
+    # stays so that a push by anyone else to a Dependabot branch is never approved; the author and head
+    # checks, not the actor check, are what stop a spoofed actor.
+    if: |- # zizmor: ignore[bot-conditions] the PR author and head repository are also checked
       vars.DEPENDABOT_AUTOMERGE == 'true'
       && github.actor == 'dependabot[bot]'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: >-
       ${{startsWith(vars.MAINTENANCE_ENVIRONMENT, '[')
