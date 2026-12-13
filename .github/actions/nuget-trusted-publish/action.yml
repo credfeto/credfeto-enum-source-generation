@@ -28,13 +28,13 @@ runs:
   steps:
 
     - name: "Check Required Secrets: nuget-feed"
-      uses: ./.github/actions/check-required-secret
+      uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         secret-name: "nuget-feed"
         secret-value: "${{inputs.nuget-feed}}"
 
     - name: "Check Required Secrets: nuget-username"
-      uses: ./.github/actions/check-required-secret
+      uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         secret-name: "nuget-username"
         secret-value: "${{inputs.nuget-username}}"
@@ -46,7 +46,7 @@ runs:
         user: "${{inputs.nuget-username}}"
 
     - name: "NuGet Push"
-      uses: ./.github/actions/nuget-push
+      uses: ./.github/actions/nuget-push # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         nuget-feed: "${{inputs.nuget-feed}}"
         nuget-api-key: "${{steps.login.outputs.NUGET_API_KEY}}"
