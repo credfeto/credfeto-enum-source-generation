@@ -73,6 +73,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Log parameters"
         uses: ./.github/actions/log-deploy-parameters
