@@ -13,12 +13,9 @@ concurrency:
   group: "${{github.workflow}}-${{github.ref}}-release"
   cancel-in-progress: false
 
+# Read-only by default: the write scopes are granted only to the publishing job below.
 permissions:
-  contents: write
-  security-events: write
-  pull-requests: write
-  id-token: write
-  packages: write
+  contents: read
 
 jobs:
   # Defines the single build version that build-release uses, by allocating the next build number
@@ -86,7 +83,7 @@ jobs:
           persist-credentials: false
 
       - name: "Setup Build Cache"
-        uses: ./.github/actions/setup-build-cache
+        uses: ./.github/actions/setup-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
           nuget-baget-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -95,7 +92,7 @@ jobs:
           npm-cache: "${{vars.NPM_CACHE}}"
 
       - name: "Install Build tools"
-        uses: ./.github/actions/build-tools
+        uses: ./.github/actions/build-tools # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           nuget-public-restore-feed-cache: "${{env.NUGET_BAGET_CACHE}}"
@@ -107,7 +104,7 @@ jobs:
           dotnet-tool-funfair-buildversion-version: "${{vars.DOTNET_TOOL_FUNFAIR_BUILDVERSION_VERSION}}"
 
       - name: "Get Unique Build Number"
-        uses: ./.github/actions/build-version
+        uses: ./.github/actions/build-version # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           allocation-timeout-seconds: "${{vars.BUILD_NUMBER_ALLOCATION_TIMEOUT_SECONDS || '900'}}"
@@ -122,8 +119,7 @@ jobs:
 
     needs: [define-build-version]
 
-    # A job-level block replaces the workflow-level one, so the workflow's scopes are repeated here alongside the
-    # attestation scopes, which only this publishing job is given.
+    # Only this publishing job is given write scopes, including the attestation scopes; the workflow level is read-only.
     # Sort order: alphabetical, ascending, case-insensitive
     permissions:
       artifact-metadata: write
@@ -182,7 +178,7 @@ jobs:
           persist-credentials: false
 
       - name: "Setup Build Cache"
-        uses: ./.github/actions/setup-build-cache
+        uses: ./.github/actions/setup-build-cache # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
           nuget-baget-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -191,7 +187,7 @@ jobs:
           npm-cache: "${{vars.NPM_CACHE}}"
 
       - name: "Build and deploy"
-        uses: ./.github/actions/build
+        uses: ./.github/actions/build # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           production-build: "true"
           build-version: "${{needs.define-build-version.outputs.build-version}}"
