@@ -13,8 +13,8 @@
   description: "Pull request created automatically"
 
 - name: "Blocked"
-  color: "ff0000"
-  description: "Blocked by a dependency or external factor"
+  color: "d93f0b"
+  description: "Blocked on external action"
 
 - name: "Bug"
   color: "d73a4a"
