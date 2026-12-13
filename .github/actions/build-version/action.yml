@@ -47,7 +47,7 @@ runs:
           core.setOutput('run-timeout-minutes', String(runTimeoutMinutes));
 
     - name: "Define Build Version"
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}"
         tool-name: "buildversion"
