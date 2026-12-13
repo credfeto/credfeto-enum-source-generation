@@ -102,7 +102,7 @@ runs:
     # missing or invalid RID package is caught as soon as it is built rather than at release time
     - name: "Dotnet: Verify tool RID packages"
       id: verify-rid-packages
-      uses: ./.github/actions/verify-tool-rid-packages
+      uses: ./.github/actions/verify-tool-rid-packages # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         package-directory: "${{github.workspace}}/dist"
 
@@ -119,7 +119,7 @@ runs:
     # can be installable before its RID packages; it does not guarantee they become installable in that order
     - name: "Dotnet: Publish Packages to Nuget (Trusted Publishing)"
       if: inputs.nuget-feed-type == 'NUGET'
-      uses: ./.github/actions/nuget-trusted-publish
+      uses: ./.github/actions/nuget-trusted-publish # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         nuget-feed: "${{inputs.nuget-feed}}"
         nuget-username: "${{inputs.nuget-username}}"
@@ -128,7 +128,7 @@ runs:
 
     - name: "Dotnet: Publish Packages using sleet"
       if: inputs.nuget-feed-type == 'SLEET'
-      uses: ./.github/actions/sleet
+      uses: ./.github/actions/sleet # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
