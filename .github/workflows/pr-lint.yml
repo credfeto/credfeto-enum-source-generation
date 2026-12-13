@@ -67,7 +67,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
   info:
     needs: [repo-info]
@@ -139,7 +139,7 @@ jobs:
       - name: "Check repo visibility"
         id: visibility
         if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/')
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
       - name: "Diff Changes"
         if: |-
@@ -211,11 +211,11 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
       - name: "Install dotnet"
         if: steps.visibility.outputs.is-template != 'true'
-        uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-install
         with:
           github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -227,14 +227,14 @@ jobs:
 
       - name: "Install Changelog tool"
         if: steps.visibility.outputs.is-template != 'true'
-        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
           tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Changelog"
         if: steps.visibility.outputs.is-template != 'true'
-        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool-run
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -273,11 +273,11 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
       - name: "Install dotnet"
         if: steps.visibility.outputs.is-template == 'true'
-        uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-install
         with:
           github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -289,7 +289,7 @@ jobs:
 
       - name: "Install Changelog tool"
         if: steps.visibility.outputs.is-template == 'true'
-        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
           tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
@@ -371,7 +371,7 @@ jobs:
           persist-credentials: false
 
       - name: "Install dotnet"
-        uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-install
         with:
           github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -382,7 +382,7 @@ jobs:
           nuget-additional-restore-feed-prerelease: ""
 
       - name: "Install Changelog tool"
-        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
           tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
@@ -507,7 +507,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for merge conflicts"
-        uses: ./.github/actions/check-no-merge-conflicts # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-merge-conflicts
 
   # @@required: merge
   has-no-file-or-folder-case-sensitivity-issues:
@@ -536,7 +536,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for case conflicts"
-        uses: ./.github/actions/check-no-case-sensitivity-conflicts # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-case-sensitivity-conflicts
 
   # @@required: merge
   no-ignored-files:
@@ -565,7 +565,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for ignored files"
-        uses: ./.github/actions/check-no-ignored-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-ignored-files
         with:
           extra-excluded-files: "${{endsWith(github.repository, 'global-pre-commit') && '.pre-commit-config.yaml' || ''}}"
 
@@ -596,7 +596,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for prohibited files"
-        uses: ./.github/actions/check-no-prohibited-files # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-prohibited-files
 
   # @@required: merge
   no-expressions-in-scripts:
@@ -626,7 +626,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for expressions in scripts"
-        uses: ./.github/actions/check-no-expressions-in-scripts # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-expressions-in-scripts
 
   # @@required: merge
   checkout-sets-persist-credentials:
@@ -656,7 +656,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check checkout steps set persist-credentials"
-        uses: ./.github/actions/check-checkout-persist-credentials # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-checkout-persist-credentials
 
   # @@required: merge
   no-privileged-pull-request-trigger:
@@ -767,7 +767,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
       - name: "Dependency Review"
         if: steps.visibility.outputs.is-public == 'true'
@@ -804,7 +804,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for merge commits"
-        uses: ./.github/actions/check-no-merge-commits # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-no-merge-commits
 
   # @@required: merge
   no-changelog-only-change:
@@ -833,7 +833,7 @@ jobs:
           persist-credentials: false
 
       - name: "Check for a changelog-only change"
-        uses: ./.github/actions/check-not-changelog-only # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-not-changelog-only
         with:
           base-ref: "${{github.base_ref}}"
 
@@ -864,7 +864,7 @@ jobs:
           persist-credentials: false
 
       - name: "Install dotnet"
-        uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-install
         with:
           github-token: "${{github.token}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -875,13 +875,13 @@ jobs:
           nuget-additional-restore-feed-prerelease: ""
 
       - name: "Install Changelog tool"
-        uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool
         with:
           tool-name: "Credfeto.ChangeLog.Cmd"
           tool-version: "${{vars.DOTNET_TOOL_CREDFETO_CHANGELOG_CMD_VERSION}}"
 
       - name: "Check Changelog"
-        uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-tool-run
         with:
           working-directory: "${{github.workspace}}"
           tool-name: "changelog"
@@ -921,13 +921,13 @@ jobs:
 
       - name: "Check Required Secrets"
         if: env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-required-secret
         with:
           secret-name: "SOURCE_PUSH_TOKEN"
           secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
 
       - name: "Run Linter"
-        uses: ./.github/actions/super-linter # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/super-linter
         with:
           mode: "pr"
           github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
@@ -954,7 +954,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
       - name: "Ensure Results folder exists"
         working-directory: "${{github.workspace}}"
@@ -970,7 +970,7 @@ jobs:
           output: "${{github.workspace}}/results/poutine.sarif"
 
       - name: "Summarise Poutine findings"
-        uses: ./.github/actions/sarif-summary # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/sarif-summary
         with:
           title: "Poutine findings"
           glob: "poutine.sarif"
@@ -980,7 +980,7 @@ jobs:
       ############################################################################################################
       - name: "Upload SARIF file for diagnostics"
         if: always()
-        uses: ./.github/actions/sarif # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/sarif
         with:
           repo-visibility: "${{steps.visibility.outputs.is-public == 'true' && 'public' || 'private'}}"
           repo-fork: "${{steps.visibility.outputs.is-fork == 'true' || env.IS_FORK_PR == 'true'}}"
@@ -1022,6 +1022,7 @@ jobs:
         with:
           version: "1.33.1"
           inputs: ".github/workflows .github/actions"
+          config: ".github/linters/zizmor.yml"
           advanced-security: "false"
           annotations: "true"
           color: "false"
