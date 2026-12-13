@@ -10,6 +10,19 @@ inputs:
     description: "nuget.org username (profile name) the trusted publishing policy is registered against"
     required: true
 
+  # PUSH ORDER (empty first-packages pushes every package in dist in one call, as nothing needs ordering)
+  # Sort order: push order
+  first-packages:
+    description: "Absolute paths of packages to push first, one per line"
+    required: false
+    default: ""
+  remaining-packages:
+    description: >-
+      Absolute paths of packages to push after first-packages, one per line;
+      only used when first-packages is set
+    required: false
+    default: ""
+
 runs:
   using: "composite"
   steps:
@@ -37,3 +50,5 @@ runs:
       with:
         nuget-feed: "${{inputs.nuget-feed}}"
         nuget-api-key: "${{steps.login.outputs.NUGET_API_KEY}}"
+        first-packages: "${{inputs.first-packages}}"
+        remaining-packages: "${{inputs.remaining-packages}}"
