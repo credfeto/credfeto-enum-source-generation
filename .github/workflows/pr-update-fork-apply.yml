@@ -9,7 +9,7 @@ on:
   # labeler reads its configuration from that checkout and the changed files from the API, and the only
   # input from the fork is the artifact, whose PR number and action are validated before use.
   # It reads no secret: github.token is the only credential, so a fork PR is never passed a secret.
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] nothing from the fork is checked out or run (see above)
     # Sort order: alphabetical, ascending, case-insensitive
     workflows:
       - "PR: Update (fork)"
@@ -149,14 +149,14 @@ jobs:
 
       - name: "Add Labels"
         if: steps.pr.outputs.number != ''
-        uses: ./.github/actions/sync-labels
+        uses: ./.github/actions/sync-labels # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{github.token}}"
           pr-number: "${{steps.pr.outputs.number}}"
 
       - name: "Assign PR to the creator"
         if: steps.pr.outputs.number != '' && steps.pr.outputs.assign == 'true'
-        uses: ./.github/actions/assign-pr-to-creator
+        uses: ./.github/actions/assign-pr-to-creator # zizmor: ignore[self-repository] actionlint rejects the $/ form
         with:
           github-token: "${{github.token}}"
           pr-number: "${{steps.pr.outputs.number}}"
