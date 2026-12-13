@@ -62,7 +62,6 @@ runs:
           }
 
           const timeoutMinutes = Number(timeoutText);
-          const timeoutMs = timeoutMinutes * 60 * 1000;
           const toolName = process.env.TOOL_NAME;
           const argumentsText = process.env.TOOL_ARGUMENTS.replace(/\n$/, '');
 
@@ -91,12 +90,18 @@ runs:
           // One argument per line, taken literally: empty lines become empty-string arguments.
           const toolArgs = argumentsText === '' ? [] : argumentsText.split('\n');
 
+          // execFileSync's own timeout only sends SIGTERM, so a tool that ignores it would run on until the job's
+          // limit; timeout's --kill-after sends SIGKILL 30 seconds later. timeout-minutes is checked above to be a
+          // positive integer, so timeout never gets 0, which it would treat as no limit
+          const deadline = Date.now() + timeoutMinutes * 60 * 1000;
           const run = () => {
             try {
-              execFileSync('dotnet', ['tool', 'run', '--allow-roll-forward', toolName, ...toolArgs], {
+              execFileSync('timeout', [
+                '--kill-after=30s', `${timeoutMinutes}m`,
+                'dotnet', 'tool', 'run', '--allow-roll-forward', toolName, ...toolArgs,
+              ], {
                 cwd: process.env.WORKING_DIRECTORY,
                 stdio: 'inherit',
-                timeout: timeoutMs,
               });
               return null;
             } catch (error) {
@@ -119,8 +124,25 @@ runs:
 
           if (error) {
             const name = toolName.replace(/[\r\n]/g, ' ');
-            const timedOut = error.code === 'ETIMEDOUT';
             // The error message is not used: it repeats the command line, and the arguments may hold a secret.
-            core.setFailed(timedOut ? `❌ ${name} timed out after ${timeoutMinutes} minutes` : `❌ ${name} failed with exit code ${error.status}`);
+            // timeout exits 124 when the tool stopped on SIGTERM; when --kill-after fires it signals its whole process
+            // group, so it is killed by SIGKILL itself (137 where it exits instead). It exits 125 when it fails, and
+            // 126 or 127 when dotnet cannot be run. A process that could not be started at all (ENOENT, EACCES) has
+            // neither a signal nor a status, so error.code is reported then. A SIGKILL before the deadline came from
+            // elsewhere (the OOM killer, a cancelled run), so it is reported as a signal rather than a timeout
+            const killed = error.signal === 'SIGKILL' || error.status === 137;
+            let outcome;
+            if (error.status === 124 || (killed && Date.now() >= deadline)) {
+              outcome = `timed out after ${timeoutMinutes} minutes`;
+            } else if (error.signal) {
+              outcome = `was stopped by signal ${error.signal}`;
+            } else if (error.status === 125 || error.status === 126 || error.status === 127) {
+              outcome = `could not be started (timeout exit code ${error.status})`;
+            } else if (error.status != null) {
+              outcome = `failed with exit code ${error.status}`;
+            } else {
+              outcome = `could not be started (${error.code})`;
+            }
+            core.setFailed(`❌ ${name} ${outcome}`);
             return;
           }
