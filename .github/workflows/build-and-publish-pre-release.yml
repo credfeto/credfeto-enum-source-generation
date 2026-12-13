@@ -135,6 +135,7 @@ jobs:
           clean: true
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       - name: "Setup Build Cache"
         if: *trusted-run
