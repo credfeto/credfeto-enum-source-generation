@@ -121,6 +121,18 @@ jobs:
 
     needs: [define-build-version]
 
+    # A job-level block replaces the workflow-level one, so the workflow's scopes are repeated here alongside the
+    # attestation scopes, which only this publishing job is given.
+    # Sort order: alphabetical, ascending, case-insensitive
+    permissions:
+      artifact-metadata: write
+      attestations: write
+      contents: write
+      id-token: write
+      packages: write
+      pull-requests: write
+      security-events: write
+
     runs-on: *release-build-runner
 
     env:
