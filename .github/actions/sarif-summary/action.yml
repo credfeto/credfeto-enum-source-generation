@@ -144,7 +144,7 @@ runs:
       # A lookup failure (transient API error, missing pull-requests permission in a
       # not-yet-synced consuming repo) must degrade to "no comment", not fail the build.
       continue-on-error: true
-      uses: ./.github/actions/find-pull-request
+      uses: ./.github/actions/find-pull-request # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         branch: "${{github.ref_name}}"
         github-token: "${{inputs.github-token || github.token}}"
