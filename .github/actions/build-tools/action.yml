@@ -38,7 +38,7 @@ runs:
   using: "composite"
   steps:
     - name: "Install dotnet"
-      uses: ./.github/actions/dotnet-install
+      uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         github-token: "${{inputs.github-token}}"
         nuget-public-restore-feed-cache: "${{inputs.nuget-public-restore-feed-cache}}"
@@ -49,7 +49,7 @@ runs:
         nuget-additional-restore-feed-prerelease: "${{inputs.nuget-additional-restore-feed-prerelease}}"
 
     - name: "Install Build Version Tool"
-      uses: ./.github/actions/dotnet-tool
+      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         tool-name: "FunFair.BuildVersion"
         tool-version: "${{inputs.dotnet-tool-funfair-buildversion-version}}"
