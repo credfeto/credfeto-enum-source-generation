@@ -61,7 +61,7 @@ runs:
           core.setOutput('DACPAC', dacpac);
 
     - name: "Install SQLPackage tool"
-      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "microsoft.sqlpackage"
         tool-version: "${{inputs.dotnet-tool-microsoft-sqlpackage-version}}"
