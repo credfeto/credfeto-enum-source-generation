@@ -56,7 +56,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
   bump-dotnet-sdk-version:
     needs: [repo-info]
@@ -100,7 +100,7 @@ jobs:
           persist-credentials: true
 
       - name: "Install dotnet"
-        uses: ./.github/actions/dotnet-install # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/dotnet-install
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
           nuget-public-restore-feed-cache: "${{vars.NUGET_BAGET_CACHE}}"
@@ -312,7 +312,7 @@ jobs:
 
       - name: "Commit changes to new branch"
         if: steps.upgrade_check.outputs.NEW_VERSION == 'true'
-        uses: ./.github/actions/commit # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/commit
         with:
           commit-message: "SDK - Update DotNet SDK to ${{steps.latest-dotnet-version.outputs.LATEST_RELEASE_VERSION}}"
           branch: "depends/dotnet/${{steps.latest-dotnet-version.outputs.LATEST_RELEASE_VERSION}}"
