@@ -61,6 +61,6 @@ jobs:
           persist-credentials: false
 
       - name: "Sync Branch Protection"
-        uses: ./.github/actions/branch-protection-sync # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/branch-protection-sync
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
