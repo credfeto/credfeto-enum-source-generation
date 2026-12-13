@@ -149,14 +149,14 @@ jobs:
 
       - name: "Add Labels"
         if: steps.pr.outputs.number != ''
-        uses: ./.github/actions/sync-labels # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/sync-labels
         with:
           github-token: "${{github.token}}"
           pr-number: "${{steps.pr.outputs.number}}"
 
       - name: "Assign PR to the creator"
         if: steps.pr.outputs.number != '' && steps.pr.outputs.assign == 'true'
-        uses: ./.github/actions/assign-pr-to-creator # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/assign-pr-to-creator
         with:
           github-token: "${{github.token}}"
           pr-number: "${{steps.pr.outputs.number}}"
