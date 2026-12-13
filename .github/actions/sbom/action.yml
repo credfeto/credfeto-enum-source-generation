@@ -6,6 +6,12 @@ inputs:
   repo-visibility:
     description: "Visibility of the repo (public or private)"
     required: true
+  attest-subject-path:
+    description: >-
+      Path or glob of the published files to attest the SBOM against; empty (the default) attests nothing, so only
+      runs that published something pass it
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -22,6 +28,13 @@ runs:
         syft-version: "v1.51.1"
         upload-artifact: true
         upload-release-assets: false
+
+    - name: "Attest SBOM"
+      if: inputs.attest-subject-path != ''
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: "${{inputs.attest-subject-path}}"
+        sbom-path: "${{github.event.repository.name}}-sbom.spdx.json"
 
     - name: "Determine SBOM scan output"
       id: scan-config
