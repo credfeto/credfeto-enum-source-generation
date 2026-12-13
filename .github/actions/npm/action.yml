@@ -283,7 +283,7 @@ runs:
       if: |
         inputs.npm-signing == 'true' &&
         inputs.project-to-publish != ''
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}"
         tool-name: "buildcontentpackage"
@@ -318,7 +318,7 @@ runs:
       if: |
           inputs.npm-signing == 'true' &&
           inputs.project-to-publish != ''
-      uses: ./.github/actions/save-secret-as-file
+      uses: ./.github/actions/save-secret-as-file # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         secret: "${{inputs.npm-package-store-signing-wallet}}"
 
@@ -326,7 +326,7 @@ runs:
       if: |
         inputs.npm-signing == 'true' &&
         inputs.project-to-publish != ''
-      uses: ./.github/actions/dotnet-tool-run
+      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         working-directory: "${{github.workspace}}"
         tool-name: "signcontentpackage"
