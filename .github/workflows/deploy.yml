@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: "Log parameters"
-        uses: ./.github/actions/log-deploy-parameters # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/log-deploy-parameters
         with:
           cloud-formation-stack: "${{inputs.CLOUD_FORMATION_STACK}}"
           cloud-formation-template-file: "${{inputs.CLOUD_FORMATION_TEMPLATE_FILE}}"
@@ -90,7 +90,7 @@ jobs:
           aws-load-balancer-priority: "${{inputs.AWS_LOAD_BALANCER_PRIORITY}}"
 
       - name: "Run Cloud Formation Linter"
-        uses: ./.github/actions/cfn-lint # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/cfn-lint
         with:
           template: "${{github.workspace}}/${{inputs.CLOUD_FORMATION_TEMPLATE_FILE}}"
 
@@ -102,7 +102,7 @@ jobs:
           aws-region: "${{vars.AWS_REGION}}"
 
       - name: "Cloudformation Deploy"
-        uses: ./.github/actions/cloudformation-deploy # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/cloudformation-deploy
         with:
           cloud-formation-stack: "${{inputs.CLOUD_FORMATION_STACK}}"
           cloudformation-sns-arn: "${{vars.CLOUDFORMATION_SNS_ARN}}"
