@@ -2,7 +2,7 @@
 
 [Back to .NET Instructions](dotnet.instructions.md) | [Back to Global Instructions Index](index.md)
 
-Load this file when writing DI setup tests deriving from `DependencyInjectionTestsBase`, source-generated logging methods that need an `IsEnabled` guard, or any unit test, to check it is not unfalsifiable.
+Load this file when writing DI setup tests deriving from `DependencyInjectionTestsBase`, source-generated logging methods that need an `IsEnabled` guard, or any unit test, to check it is not unfalsifiable, and when writing property-based tests or a fuzz harness.
 
 ## Registering Mocked Services
 
@@ -186,5 +186,89 @@ public void SerialisesAccountIdWithWireName()
     string json = JsonSerializer.Serialize(value: new AccountDto(AccountId: 42), jsonTypeInfo: AppJsonContext.Default.AccountDto);
 
     Assert.Equal(expected: "{\"accountId\":42}", actual: json);
+}
+```
+
+## Property-Based Tests
+
+See [Property-Based and Fuzz Testing](dotnet.instructions.md#property-based-and-fuzz-testing-mandatory) for the rules.
+
+### CsCheck
+
+```csharp
+// ❌ Wrong: the expected value is worked out with the code under test, so the property can never fail
+[Fact]
+public void TotalMatchesCalculator()
+{
+    Gen.Decimal[0m, 1000m].Array.Sample(prices => PriceCalculator.Total(prices) == PriceCalculator.Total(prices));
+}
+```
+
+```csharp
+// ✅ Correct: a round trip checked against the original input
+[Fact]
+public void ParseReversesFormat()
+{
+    Gen.Select(Gen.Int[0, 255], Gen.Int[0, 255], Gen.Int[0, 255], Gen.Int[0, 255], static (a, b, c, d) => new IpV4Address(a, b, c, d))
+       .Sample(static address => Assert.Equal(expected: address, actual: IpV4Address.Parse(address.ToString())));
+}
+
+// ✅ Correct: an invariant that holds for any input, including empty and non-ASCII strings
+[Fact]
+public void SlugNeverContainsWhitespace()
+{
+    Gen.String.Sample(static text => !Slug.Create(text).Any(char.IsWhiteSpace));
+}
+```
+
+```csharp
+// ✅ Correct: the shrunk input from a failure, pinned as a regression test once the seed has reproduced it
+[Fact]
+public void ParseRejectsLeadingZeroOctet()
+{
+    bool parsed = IpV4Address.TryParse(value: "01.2.3.4", out IpV4Address? address);
+
+    Assert.False(parsed, userMessage: "An octet with a leading zero should be rejected");
+    Assert.Null(address);
+}
+```
+
+### FsCheck
+
+```csharp
+// ✅ Correct: FsCheck generates the inputs from the parameter types
+[Property]
+public bool DecodeReversesEncode(byte[] data)
+{
+    return Base32.Decode(Base32.Encode(data)).SequenceEqual(data);
+}
+```
+
+## Fuzz Harness
+
+The `Program.cs` of a `<AssemblyName>.Fuzz` console project; see [Coverage-Guided Fuzzing](dotnet.instructions.md#coverage-guided-fuzzing) for how it is run.
+
+```csharp
+// ✅ Correct: only the documented rejection is caught, so any other exception, hang or crash is a finding
+using System.Text;
+using SharpFuzz;
+
+namespace MyApp.Parsing.Fuzz;
+
+internal static class Program
+{
+    public static void Main()
+    {
+        Fuzzer.LibFuzzer.Run(static bytes =>
+                             {
+                                 try
+                                 {
+                                     ConfigParser.Parse(Encoding.UTF8.GetString(bytes));
+                                 }
+                                 catch (ConfigParseException)
+                                 {
+                                 }
+                             });
+    }
 }
 ```
