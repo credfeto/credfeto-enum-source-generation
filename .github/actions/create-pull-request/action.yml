@@ -151,7 +151,7 @@ runs:
 
     - name: "Assign PR"
       if: inputs.assignees != ''
-      uses: ./.github/actions/assign-pr
+      uses: ./.github/actions/assign-pr # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         github-token: "${{inputs.github-token}}"
         pr-number: "${{steps.create.outputs.pr-number}}"
