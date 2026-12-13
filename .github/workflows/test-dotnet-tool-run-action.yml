@@ -60,6 +60,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Check repo visibility"
         id: visibility
@@ -89,6 +90,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       # The stub stands in for dotnet so the test needs no SDK, tool feed or installed tool: each call appends
       # its arguments, one bracketed per line, followed by a separator line, and succeeds so the dotnet-tool
