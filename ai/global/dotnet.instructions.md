@@ -94,6 +94,8 @@ A project is a test project **only** if its assembly name ends with one of these
 
 Test support libraries (e.g. `*.Tests.Mocks`, `*.Tests.Common`) exist to be referenced by test projects. They are **not** test projects themselves and must never be targeted for test runs.
 
+A fuzz harness project (`<AssemblyName>.Fuzz`) is a console application, **not** a test project: never name it as a test or coverage target, and run it only as [Property-Based and Fuzz Testing](#property-based-and-fuzz-testing-mandatory) describes.
+
 ### Setting Up a Test Support Library (MANDATORY)
 
 When a project is a test support library (provides mocks, helpers, or base types for test projects) but is **not** itself a test runner, it must have all four of the following properties set explicitly:
@@ -126,6 +128,7 @@ Collect coverage with the `coverage` [build-dotnet MCP tool](#build-dotnet-mcp-t
 
 - `<AssemblyName>.Integration.Tests`: integration tests inflate coverage numbers and test external dependencies, not isolated units.
 - `<AssemblyName>.Benchmark.Tests`: benchmarks are not functionality tests and must never be included in coverage runs.
+- `<AssemblyName>.Fuzz`: a fuzz harness is not a test project, and its time-boxed runs reach different code on every run. Property-based tests live in the unit test project and are measured with it.
 
 `UnitTests.props` **must** contain the coverage extension package. If it is missing, stop and demand it is added:
 
@@ -239,6 +242,25 @@ The `FunFair.Test.*` packages are org-owned; see [dotnet-owned-packages.instruct
 | Object type JSON converters | `JsonConverterTestBase` |
 | Unit tests where we want to write temp files to disk and have them cleaned up | `LoggingFolderCleanupTestBase` |
 | Tests on model binders | `ModelBinderTestsBase` |
+
+## Property-Based and Fuzz Testing (MANDATORY)
+
+This section gives the .NET tools for [Fuzz Testing](code-quality.instructions.md#fuzz-testing-mandatory), which sets the policy: what to cover, the time boxes, and how findings become regression tests. Adding any of these packages follows [Third-Party Packages Require Human Approval](packages.instructions.md#third-party-packages-require-human-approval-mandatory). See [Property-Based Tests](dotnet.examples.md#property-based-tests) and [Fuzz Harness](dotnet.examples.md#fuzz-harness) for examples.
+
+### Property-Based Tests
+
+- Use CsCheck in C#. Use FsCheck in F#, or where a project already uses it, with the FsCheck xunit integration package that matches the project's xunit version.
+- Put property tests in the `<AssemblyName>.Tests` project beside the example-based tests, deriving from `TestBase` like any other test, so the `test` and `coverage` [build-dotnet MCP tools](#build-dotnet-mcp-tools-mandatory) run and measure them.
+- In CsCheck, build generators from `Gen` combinators (`Gen.Int[0, 100]`, `Gen.String`, `Gen.Select`, `.Array`, `.List`) and run them with `Sample`, passing either an assertion action or a predicate returning `bool`. Keep the default iteration count or pass `iter:`; never pass `time:`.
+- A CsCheck failure reports the shrunk input and its seed (`Set seed: "<seed>" or $env:CsCheck_Seed=<seed> to reproduce`). Pass that seed as `seed:` to `Sample` only while fixing, then pin the shrunk input in a `[Fact]` or `[Theory]` regression test and remove the seed.
+- In FsCheck, write the property as a `[Property]` method; a failure reports the shrunk counterexample and a replay value to pass as the attribute's `Replay` while fixing, which is removed in the same way.
+
+### Coverage-Guided Fuzzing
+
+- Put each SharpFuzz harness in a separate `<AssemblyName>.Fuzz` console project that references the library under test. It is not a test project, as [Identifying Test Projects](#identifying-test-projects-mandatory) says, so the `test` and `coverage` tools never run or measure it, and it needs no attribute or settings exclusion.
+- The harness's `Main` passes a delegate taking the input bytes to `Fuzzer.LibFuzzer.Run`, and catches only the exceptions the code under test documents for invalid input.
+- No build-dotnet MCP tool runs a fuzz harness. Run one only with an explicit local instruction or work item that asks for it: publish the harness with `dotnet publish`, instrument the library under test in the publish output with the `sharpfuzz` tool, then run it under `libfuzzer-dotnet` with `-max_total_time=60` and `-artifact_prefix=fuzz/artifacts/`. When the repository has no such instruction, the scheduled CI job described in [Scheduled Fuzz Job](github-workflows.instructions.md#scheduled-fuzz-job) is where the harness runs.
+- Reproduce a crash by passing its file to the same `libfuzzer-dotnet` command in place of the corpus folder, then pin the input as a regression test in the `<AssemblyName>.Tests` project.
 
 ## Benchmark Guidance
 
