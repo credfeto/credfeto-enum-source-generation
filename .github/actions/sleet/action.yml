@@ -10,6 +10,19 @@ inputs:
     description: "Sleet feed to push packages to"
     required: false
 
+  # PUSH ORDER (empty first-packages pushes the whole of dist in one call, as nothing needs ordering)
+  # Sort order: push order
+  first-packages:
+    description: "Absolute paths of packages to push first, one per line"
+    required: false
+    default: ""
+  remaining-packages:
+    description: >-
+      Absolute paths of packages to push after first-packages, one per line;
+      only used when first-packages is set
+    required: false
+    default: ""
+
   # DOTNET TOOLS (empty installs the latest version)
   # Sort order: alphabetical, ascending, case-insensitive
   dotnet-tool-sleet-version:
@@ -37,7 +50,10 @@ runs:
       with:
         secret: "${{inputs.sleet-config}}"
 
+    # Every sleet push passes --skip-existing, so packages already on the feed are skipped rather than failing the
+    # publish, matching --skip-duplicate on the NuGet path
     - name: "Sleet: Publish Packages to Nuget (Using Sleet)"
+      if: inputs.first-packages == ''
       uses: ./.github/actions/dotnet-tool-run
       with:
         working-directory: "${{github.workspace}}"
@@ -49,6 +65,44 @@ runs:
           ${{steps.sleet-config.outputs.file}}
           --source
           ${{inputs.sleet-feed}}
+          --skip-existing
+
+    # Each package list holds one path per line, so dotnet-tool-run passes every path as its own argument.
+    # The ordered path is two sleet push calls, so unlike the single call it is not one feed transaction:
+    # --skip-existing also lets a re-run after a partial publish (RID packages pushed, then the second call failed)
+    # skip the packages already on the feed and finish the publish.
+    # dotnet-tool-run limits each call to its timeout-minutes input (10 by default), so the ordered path can take up to
+    # 20 minutes in total. That is intended: each call commits under its own feed lock, and sharing one deadline would
+    # need a deadline input on the shared dotnet-tool-run action
+    - name: "Sleet: Publish First Packages to Nuget (Using Sleet)"
+      if: inputs.first-packages != ''
+      uses: ./.github/actions/dotnet-tool-run
+      with:
+        working-directory: "${{github.workspace}}"
+        tool-name: "sleet"
+        tool-arguments: |
+          push
+          ${{inputs.first-packages}}
+          --config
+          ${{steps.sleet-config.outputs.file}}
+          --source
+          ${{inputs.sleet-feed}}
+          --skip-existing
+
+    - name: "Sleet: Publish Remaining Packages to Nuget (Using Sleet)"
+      if: inputs.first-packages != '' && inputs.remaining-packages != ''
+      uses: ./.github/actions/dotnet-tool-run
+      with:
+        working-directory: "${{github.workspace}}"
+        tool-name: "sleet"
+        tool-arguments: |
+          push
+          ${{inputs.remaining-packages}}
+          --config
+          ${{steps.sleet-config.outputs.file}}
+          --source
+          ${{inputs.sleet-feed}}
+          --skip-existing
 
     - name: "Sleet: Clean Up Sleet Config"
       if: always()
