@@ -39,7 +39,7 @@ runs:
           core.setOutput('login', pullRequest.user.login);
 
     - name: "Assign PR to Creator"
-      uses: ./.github/actions/assign-pr
+      uses: ./.github/actions/assign-pr # zizmor: ignore[self-repository] actionlint rejects the $/ form
       with:
         github-token: "${{inputs.github-token}}"
         pr-number: "${{steps.creator.outputs.pr-number}}"
