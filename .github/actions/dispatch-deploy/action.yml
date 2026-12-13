@@ -41,7 +41,7 @@ runs:
   using: "composite"
   steps:
     - name: "Log parameters"
-      uses: ./.github/actions/log-deploy-parameters # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/log-deploy-parameters
       with:
         cloud-formation-stack: "${{inputs.cloud-formation-stack}}"
         cloud-formation-template-file: "${{inputs.cloud-formation-template-file}}"
