@@ -1,0 +1,97 @@
+--- # Fail if any actions/checkout step does not set persist-credentials
+# Maintain in repo: funfair-server-template
+name: "Check Checkout Persist Credentials"
+description: "Fails if an actions/checkout step in any workflow or local composite action has no persist-credentials input"
+
+runs:
+  using: composite
+  steps:
+    - name: "Check checkout steps set persist-credentials"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          // Case-insensitive because GitHub resolves action owner and repository names regardless of case.
+          const checkoutUses = /^(\s*)(-\s+)?uses\s*:\s*(&\S+\s+)?["']?actions\/checkout@/i;
+          const persistCredentialsKey = /^\s*["']?persist-credentials["']?\s*:/;
+
+          const listActionFiles = folder =>
+            fs.readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
+              const entryPath = path.join(folder, entry.name);
+              if (entry.isDirectory()) {
+                return listActionFiles(entryPath);
+              }
+
+              return entry.isFile() && entry.name === 'action.yml' ? [entryPath] : [];
+            });
+
+          const listFiles = () => {
+            const workflowsDir = path.join('.github', 'workflows');
+            const actionsDir = path.join('.github', 'actions');
+            const workflows = fs.existsSync(workflowsDir)
+              ? fs.readdirSync(workflowsDir).filter(name => name.endsWith('.yml')).map(name => path.join(workflowsDir, name))
+              : [];
+            const actions = fs.existsSync(actionsDir) ? listActionFiles(actionsDir) : [];
+            return [...workflows, ...actions].sort();
+          };
+
+          const indentOf = line => line.length - line.trimStart().length;
+          const isContent = line => line.trim() !== '' && !line.trimStart().startsWith('#');
+
+          // A step is the sequence item holding the uses: key, so its start is the nearest line above with a shallower '- '.
+          const stepStartFor = (lines, usesIndex, usesIndent) => {
+            for (let index = usesIndex - 1; index >= 0; index--) {
+              const line = lines[index];
+              if (isContent(line) && indentOf(line) < usesIndent) {
+                return line.trimStart().startsWith('-') ? index : -1;
+              }
+            }
+
+            return -1;
+          };
+
+          const stepEndFor = (lines, usesIndex, dashIndent) => {
+            for (let index = usesIndex + 1; index < lines.length; index++) {
+              if (isContent(lines[index]) && indentOf(lines[index]) <= dashIndent) {
+                return index;
+              }
+            }
+
+            return lines.length;
+          };
+
+          const findHits = content => {
+            const lines = content.split('\n');
+            return lines.flatMap((line, usesIndex) => {
+              const match = checkoutUses.exec(line);
+              if (!match) {
+                return [];
+              }
+
+              const start = match[2] ? usesIndex : stepStartFor(lines, usesIndex, match[1].length);
+              if (start === -1) {
+                return [];
+              }
+
+              const end = stepEndFor(lines, usesIndex, indentOf(lines[start]));
+              const hasKey = lines.slice(start, end).some(stepLine => persistCredentialsKey.test(stepLine));
+              return hasKey ? [] : [usesIndex + 1];
+            });
+          };
+
+          const message = 'actions/checkout step has no persist-credentials input; set persist-credentials: false unless later steps push with git.';
+          let total = 0;
+          for (const file of listFiles()) {
+            for (const startLine of findHits(fs.readFileSync(file, 'utf8'))) {
+              core.error(message, { file, startLine });
+              total++;
+            }
+          }
+
+          if (total > 0) {
+            core.setFailed(`❌ Found ${total} actions/checkout step(s) without persist-credentials.`);
+          } else {
+            core.info('✅ Every actions/checkout step sets persist-credentials.');
+          }
