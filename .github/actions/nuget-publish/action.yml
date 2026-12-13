@@ -106,6 +106,14 @@ runs:
       with:
         package-directory: "${{github.workspace}}/dist"
 
+    # Attested before the push, so no package reaches a feed without provenance. nuget-feed-type is empty on every run
+    # that does not publish (forks, Dependabot), which skips this step with the publish steps below.
+    - name: "Dotnet: Attest package build provenance"
+      if: inputs.nuget-feed-type == 'NUGET' || inputs.nuget-feed-type == 'SLEET'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: "${{github.workspace}}/dist/*.nupkg"
+
     # RID packages are pushed first, so a feed accepts them before the tool pointer package that points at them. On
     # nuget.org validation and indexing run asynchronously after a push, so this narrows the window in which a pointer
     # can be installable before its RID packages; it does not guarantee they become installable in that order
