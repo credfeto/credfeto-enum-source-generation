@@ -22,13 +22,13 @@ runs:
   using: "composite"
   steps:
     - name: "SQL: Install TSQLLint"
-      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "TSQLLint"
         tool-version: "${{inputs.dotnet-tool-tsqllint-version}}"
 
     - name: "SQL: Lint SQL Files (TSQLLint)"
-      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-tool-run
       with:
         tool-name: "tsqllint"
         tool-arguments: |
@@ -37,7 +37,7 @@ runs:
         working-directory: "${{github.workspace}}"
 
     - name: "SQL: Lint SQL Files (SQLFluff)"
-      uses: ./.github/actions/super-linter # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/super-linter
       with:
         mode: "sql"
         github-token: "${{inputs.github-token}}"
