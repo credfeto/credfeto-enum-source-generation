@@ -73,7 +73,18 @@ runs:
           ${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}:${{inputs.build-version}}
         cache-from: "type=local,src=${{runner.temp}}/.buildx-cache"
         cache-to: "type=local,dest=${{runner.temp}}/.buildx-cache-new,mode=max"
-        provenance: false
+        provenance: "mode=max"
+        sbom: true
+
+    # Runs straight after the push, while the registry logins from docker-setup are still active, because
+    # push-to-registry writes the attestation next to the image. The digest is the pushed image index's.
+    - name: "Docker: Attest build provenance"
+      if: inputs.deploy == 'true'
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
+        subject-digest: "${{steps.build-with-tags.outputs.digest}}"
+        push-to-registry: true
 
     - name: "Move docker build cache (deploy)"
       if: steps.build-with-tags.outcome == 'success'
