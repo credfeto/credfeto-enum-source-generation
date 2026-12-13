@@ -211,6 +211,19 @@ jobs:
     # a cancelled define-build-version job alone, which GitHub implies but does not document.
     if: "${{!cancelled()}}"
 
+    # A job-level block replaces the workflow-level one, so the workflow's scopes are repeated here alongside the
+    # attestation scopes, which only this publishing job is given. Fork pull request tokens stay read-only whatever is
+    # requested, and every attestation step is skipped when NO_PUBLISH is 'true'.
+    # Sort order: alphabetical, ascending, case-insensitive
+    permissions:
+      artifact-metadata: write
+      attestations: write
+      contents: write
+      id-token: write
+      packages: write
+      pull-requests: write
+      security-events: write
+
     # A run that passes the event and fork test (a push, or an in-repo pull request marked ready
     # for review, including a Dependabot build) builds on the configured runner, where the internal
     # restore feeds it keeps are reachable, once define-build-version has succeeded. Every other
