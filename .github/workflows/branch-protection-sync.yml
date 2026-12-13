@@ -58,6 +58,7 @@ jobs:
         with:
           clean: true
           fetch-depth: 1
+          persist-credentials: false
 
       - name: "Sync Branch Protection"
         uses: ./.github/actions/branch-protection-sync
