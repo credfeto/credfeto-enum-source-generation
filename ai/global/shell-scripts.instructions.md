@@ -39,3 +39,14 @@ Never pass a value of unbounded or externally-sourced size (an API response, acc
 
 - This applies even when the total combined argument list looks well under `ARG_MAX`: a single argv string is separately capped at `MAX_ARG_STRLEN` (128KiB on Linux), and that per-string ceiling is the one that actually gets hit in practice with growing data.
 - Values that are inherently small and bounded (flags, IDs, short fixed strings, scalars) are fine as regular arguments.
+
+## Edge-Case Input Tests
+
+[Fuzz Testing](code-quality.instructions.md#fuzz-testing-mandatory) applies to shell scripts, but no property-based or coverage-guided fuzzing tool is used for them. Cover a script's input handling with parameterised tests instead, one case for each input class the policy's generators would produce:
+
+- An empty argument, a missing argument and an extra argument.
+- Values containing spaces, quotes, glob characters (`*`, `?`, `[`), a leading `-`, a newline and non-ASCII text.
+- File names with the same characters, read from git file lists as [Git File Lists](#git-file-lists) describes.
+- A value large enough to reach [Argument Size Limits](#argument-size-limits).
+
+A script that does its real input handling in another language leaves that handling to the language's own tools.
