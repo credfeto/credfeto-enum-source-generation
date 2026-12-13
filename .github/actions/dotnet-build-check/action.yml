@@ -18,7 +18,7 @@ runs:
   using: "composite"
   steps:
     - name: "Install Dotnet Build Check tool"
-      uses: ./.github/actions/dotnet-tool # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-tool
       with:
         tool-name: "FunFair.BuildCheck"
         tool-version: "${{inputs.dotnet-tool-funfair-buildcheck-version}}"
@@ -55,7 +55,7 @@ runs:
 
     - name: "Dotnet: Run build check"
       if: steps.find_solution.outputs.SOLUTION != ''
-      uses: ./.github/actions/dotnet-tool-run # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-tool-run
       with:
         working-directory: "${{github.workspace}}/src"
         tool-name: "buildcheck"
