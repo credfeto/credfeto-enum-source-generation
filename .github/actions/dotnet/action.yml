@@ -111,14 +111,14 @@ runs:
 
     - name: "Dotnet: Run build check"
       if: (!endsWith(github.repository, 'funfair-dotnet-build-check')) && inputs.is-template != 'true'
-      uses: ./.github/actions/dotnet-build-check # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-build-check
       with:
         pre-release-build: "${{inputs.pre-release-build}}"
         dotnet-tool-funfair-buildcheck-version: "${{inputs.dotnet-tool-funfair-buildcheck-version}}"
 
     - name: "Dotnet: Override code analysis rules"
       if: inputs.is-template != 'true'
-      uses: ./.github/actions/dotnet-code-analysis-override # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-code-analysis-override
       with:
         release: "${{inputs.release}}"
         dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version: "${{inputs.dotnet-tool-credfeto-dotnet-code-analysis-overrides-cmd-version}}"
@@ -384,7 +384,7 @@ runs:
     ############################################################################################################
     - name: "SQL: Build"
       if: inputs.build-sql == 'true'
-      uses: ./.github/actions/sql # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/sql
       with:
         db-folder: "${{inputs.db-folder}}"
         github-token: "${{inputs.github-token}}"
@@ -396,7 +396,7 @@ runs:
 
     - name: "Dotnet: Publish Packages"
       if: inputs.project-to-publish != ''
-      uses: ./.github/actions/dotnet-publish # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/dotnet-publish
       with:
         production-build: "${{inputs.production-build}}"
         build-version: "${{inputs.build-version}}"
@@ -410,7 +410,7 @@ runs:
     ############################################################################################################
     - name: "Dotnet: Pack and publish nuget packages"
       if: inputs.nuget-pack == 'true'
-      uses: ./.github/actions/nuget-publish # zizmor: ignore[self-repository] actionlint rejects the $/ form
+      uses: ./.github/actions/nuget-publish
       with:
         build-version: "${{inputs.build-version}}"
         production-build: "${{inputs.production-build}}"
