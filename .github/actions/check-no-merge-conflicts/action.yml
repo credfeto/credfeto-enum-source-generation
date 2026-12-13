@@ -26,7 +26,20 @@ runs:
               return;
             }
 
-            core.setFailed(`❌ git grep failed (exit ${error.status}): ${error.stderr || error.message}`);
+            // Output larger than maxBuffer kills git with SIGTERM and sets ENOBUFS, so that is checked before the
+            // signal; any other kill leaves error.status null, so the signal is reported instead; a process that could
+            // not be started at all (ENOENT, EACCES) has neither, so its error code is reported
+            let outcome;
+            if (error.code === 'ENOBUFS') {
+              outcome = 'output exceeded the buffer';
+            } else if (error.signal) {
+              outcome = `signal ${error.signal}`;
+            } else if (error.status != null) {
+              outcome = `exit ${error.status}`;
+            } else {
+              outcome = `could not be started: ${error.code}`;
+            }
+            core.setFailed(`❌ git grep failed (${outcome}): ${error.stderr || error.message}`);
             return;
           }
 
