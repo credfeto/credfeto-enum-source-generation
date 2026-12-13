@@ -49,7 +49,7 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        uses: ./.github/actions/check-repo-visibility # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-repo-visibility
 
   check-composite-action-versions:
     needs: [repo-info]
@@ -81,12 +81,12 @@ jobs:
           persist-credentials: false
 
       - name: "Check Required Secrets"
-        uses: ./.github/actions/check-required-secret # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-required-secret
         with:
           secret-name: "SOURCE_PUSH_TOKEN"
           secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
 
       - name: "Check Composite Action Versions"
-        uses: ./.github/actions/check-composite-action-versions # zizmor: ignore[self-repository] actionlint rejects the $/ form
+        uses: ./.github/actions/check-composite-action-versions
         with:
           github-token: "${{secrets.SOURCE_PUSH_TOKEN}}"
