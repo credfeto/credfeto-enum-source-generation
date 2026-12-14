@@ -262,6 +262,18 @@ This section gives the .NET tools for [Fuzz Testing](code-quality.instructions.m
 - No build-dotnet MCP tool runs a fuzz harness. Run one only with an explicit local instruction or work item that asks for it: publish the harness with `dotnet publish`, instrument the library under test in the publish output with the `sharpfuzz` tool, then run it under `libfuzzer-dotnet` with `-max_total_time=60` and `-artifact_prefix=fuzz/artifacts/`. When the repository has no such instruction, the scheduled CI job described in [Scheduled Fuzz Job](github-workflows.instructions.md#scheduled-fuzz-job) is where the harness runs.
 - Reproduce a crash by passing its file to the same `libfuzzer-dotnet` command in place of the corpus folder, then pin the input as a regression test in the `<AssemblyName>.Tests` project.
 
+## Mutation Testing (MANDATORY)
+
+This section gives the .NET tool for [Mutation Testing](code-quality.instructions.md#mutation-testing-mandatory), which sets the policy: the scope, the time box, and how surviving mutants are handled. Adding the tool follows [Third-Party Packages Require Human Approval](packages.instructions.md#third-party-packages-require-human-approval-mandatory). See [Stryker.NET Configuration](dotnet.examples.md#strykernet-configuration) for an example. The commands below are guidance: check them against the Stryker.NET version the repository pins.
+
+- Use Stryker.NET, installed as the `dotnet-stryker` local tool in `.config/dotnet-tools.json` and run as `dotnet stryker` from the solution folder. No [build-dotnet MCP tool](#build-dotnet-mcp-tools-mandatory) runs it. If the agent container refuses `dotnet stryker`, report the refusal verbatim and leave .NET unmeasured; never work around it with another command or a script, and never use it to run the build or the tests for any other purpose.
+- Before adopting it, confirm that the pinned Stryker.NET version supports the repository's test runner, Microsoft.Testing.Platform included; if it does not, record that on the work item and do not add the tool.
+- Keep its settings in a `stryker-config.json` beside the solution, not on the command line, so every run uses the same settings. List only the `<AssemblyName>.Tests` unit test projects as test projects, never Integration, Benchmark or Fuzz projects, as [Identifying Test Projects](#identifying-test-projects-mandatory) describes.
+- Exclude generated code from mutation with negated `mutate` patterns in `stryker-config.json`: `*.g.cs`, `*.g.i.cs` and `*.Designer.cs` files, and any other generated file the report shows being mutated.
+- On a work item, run only on the diff with `dotnet stryker --since:origin/main`, so only mutants in changed files are tested. The scheduled full run omits `--since`.
+- Read the mutation score and the surviving mutants from the JSON or HTML report Stryker.NET writes under `StrykerOutput/`; the console summary is not a substitute when reporting survivors, because it omits their location and replacement.
+- Suppress a mutant that cannot be killed only with a `// Stryker disable once <mutator> : <reason>` comment on the line, giving the reason, as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) requires; never disable a mutator for the whole project to hide survivors.
+
 ## Benchmark Guidance
 
 - For .NET benchmark implementation and threshold assertions, follow [performance.instructions.md](performance.instructions.md#benchmarks-and-optimisation).
