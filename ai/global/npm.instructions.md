@@ -84,3 +84,29 @@ module.exports.fuzz = function (data) {
 ```
 
 Catch only the documented rejection (`ParseError` here); any other exception, a hang or a crash is a finding.
+
+## Mutation Testing (MANDATORY)
+
+This section gives the JavaScript and TypeScript tool for [Mutation Testing](code-quality.instructions.md#mutation-testing-mandatory), which sets the policy: the scope, the time box, and how surviving mutants are handled. Adding `@stryker-mutator/core` and the runner plugin for the repository's test runner (for example `@stryker-mutator/vitest-runner`) as dev dependencies follows the approval rule at the top of this file. The commands and options below are guidance: check them against the StrykerJS version the repository pins.
+
+- Use StrykerJS, configured in a `stryker.config.mjs` at the package root and run with `npx stryker run`.
+- Set `mutate` to the production source only, excluding test files, `fuzz/` harnesses and generated code, so the policy's scope holds on every run.
+- On a work item, mutate only the changed files: pass the production files `git diff --name-only origin/main...HEAD` lists as a comma-separated `--mutate` argument. Keep `incremental: true` as well, so a rerun on the same branch reuses the results for mutants whose code and tests have not changed. The scheduled full run uses the configured `mutate` patterns.
+- Add the incremental file (`reports/stryker-incremental.json` by default) and the `reports/` folder the reporters write to `.gitignore`.
+- Read the mutation score and the surviving mutants from the JSON or HTML report; the console summary omits each survivor's replacement.
+- Suppress a mutant that cannot be killed only with a `// Stryker disable next-line <mutator>: <reason>` comment giving the reason, as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) requires.
+
+```js
+/** @type {import("@stryker-mutator/api/core").PartialStrykerOptions} */
+export default {
+    incremental: true,
+    // Sort order: the include pattern first, because exclusions apply to it, then exclusions alphabetical, ascending, case-insensitive
+    mutate: ["src/**/*.ts", "!src/**/*.generated.ts", "!src/**/*.test.ts"],
+    // Sort order: alphabetical, ascending, case-insensitive
+    reporters: ["html", "json", "progress"],
+    testRunner: "vitest",
+    thresholds: { break: 0, high: 80, low: 60 },
+};
+```
+
+`break` stays at 0, because the score is gated by the [Mutation Score Ratchet](coverage-ratchet.instructions.md#mutation-score-ratchet), not by a fixed threshold in the tool.
