@@ -324,6 +324,17 @@ jobs:
 
 Replace each `<sha> # vX.Y.Z` with the current release as [Version Pinning](#version-pinning) describes.
 
+## Scheduled Mutation Testing Job
+
+A repository that configures a mutation testing tool may add a scheduled workflow that runs it over the whole repository and reports the whole-repo mutation score between PRs. The job is optional; the policy it serves is [Mutation Testing](code-quality.instructions.md#mutation-testing-mandatory). See [Scheduled Mutation Testing Workflow](github-workflows.examples.md#scheduled-mutation-testing-workflow) for an example.
+
+- Trigger it on `schedule:` and `workflow_dispatch:` only, never on `push:` or `pull_request:`. The per-PR run on the diff is a Code Tester step ([Code Tester](agent-roles.instructions.md#code-tester)), not a CI job, so no mutation testing workflow runs as a PR check.
+- Never make it a required check; its score is gated only by the [Mutation Score Ratchet](coverage-ratchet.instructions.md#mutation-score-ratchet) in the AI Coverage phase.
+- Run the tool over the whole repository, without its diff option, so `fetch-depth: 1` is enough.
+- Set the job's `timeout-minutes:` to the build time plus the mutation run's expected time with a margin, so a hang cannot hold a runner; a run the timeout stops is incomplete and its score is not used.
+- Upload the tool's HTML and JSON reports with `actions/upload-artifact` in a step with `if: always()`, so the score and the surviving mutants can be read from the run.
+- Keep `permissions:` at `contents: read`. The job never commits `COVERAGE.md`, pushes, opens a PR or raises an issue itself: the score is recorded only by the AI Coverage phase, and whoever reads the run handles the survivors as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) describes.
+
 ## Collapsing Multi-Step Groups
 
 Before extracting into a composite action, consider collapsing into a **single `actions/github-script` step**. If the logic fits in 20 to 30 lines with no reuse value, collapsing is preferable.
