@@ -2,7 +2,7 @@
 
 [Back to GitHub Workflows Instructions](github-workflows.instructions.md) | [Back to Global Instructions Index](index.md)
 
-Load this file when creating or scaffolding a new local composite action.
+Load this file when creating or scaffolding a new local composite action, or adding the optional scheduled mutation testing workflow.
 
 ## Minimal Composite Action Template
 
@@ -111,4 +111,52 @@ pr-number: ${{github.event.pull_request.number}}
 
 # push trigger: PR was just created by a previous step
 pr-number: ${{steps.open-pr.outputs.pr_number}}
+```
+
+## Scheduled Mutation Testing Workflow
+
+A .NET repository's optional whole-repo Stryker.NET run; see [Scheduled Mutation Testing Job](github-workflows.instructions.md#scheduled-mutation-testing-job) for the rules and [Mutation Testing](dotnet.instructions.md#mutation-testing-mandatory) for the tool. Replace each `<sha> # vX.Y.Z` with the current release as [Version Pinning](github-workflows.instructions.md#version-pinning) describes.
+
+```yaml
+name: "Mutation testing"
+
+on:
+  schedule:
+    # Sort order: alphabetical, ascending, case-insensitive
+    - cron: "43 4 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Sort order: execution order
+    steps:
+      - name: "Checkout"
+        uses: actions/checkout@<sha> # vX.Y.Z
+        with:
+          fetch-depth: 1
+
+      - name: "Setup .NET"
+        uses: actions/setup-dotnet@<sha> # vX.Y.Z
+        with:
+          global-json-file: "src/global.json"
+
+      - name: "Run Stryker.NET"
+        working-directory: "src"
+        shell: bash
+        run: |
+          dotnet tool restore
+          dotnet stryker
+
+      - name: "Upload mutation reports"
+        if: always()
+        uses: actions/upload-artifact@<sha> # vX.Y.Z
+        with:
+          name: "mutation-reports"
+          path: "src/StrykerOutput/"
+          if-no-files-found: "ignore"
 ```
