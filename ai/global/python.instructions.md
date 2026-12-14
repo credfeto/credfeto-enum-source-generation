@@ -76,3 +76,27 @@ atheris.Fuzz()
 ```
 
 Catch only the documented rejection (`ParseError` here); any other exception, a hang or a crash is a finding.
+
+## Mutation Testing (MANDATORY)
+
+This section gives the Python tools for [Mutation Testing](code-quality.instructions.md#mutation-testing-mandatory), which sets the policy: the scope, the time box, and how surviving mutants are handled. Adding either package follows [Third-Party Packages Require Human Approval](packages.instructions.md#third-party-packages-require-human-approval-mandatory). The commands and settings below are guidance: check them against the version the repository pins.
+
+- Use mutmut, configured in a `[tool.mutmut]` table in `pyproject.toml` and run with `mutmut run`. mutmut needs `fork`, so it does not run natively on Windows; there, or wherever mutmut cannot run the project's tests, use cosmic-ray instead.
+- Set `paths_to_mutate` to the production package only and `tests_dir` to the unit tests only, so `fuzz/` harnesses, integration tests and generated code are never mutated or run.
+- On a work item, mutate only the changed files: pass `mutmut run` the mutant name patterns for the modules `git diff --name-only origin/main...HEAD` lists (for example `mutmut run "mylib.parser.*"`). The scheduled full run passes no pattern.
+- List the surviving mutants with `mutmut results` and show each one's change with `mutmut show <mutant name>`; the mutation score is the killed mutants (timeouts included) divided by the killed and survived mutants.
+- Suppress a line that cannot be killed only with `# pragma: no mutate` followed by the reason, as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) requires.
+- Add the `mutants/` folder mutmut writes, and cosmic-ray's session database, to `.gitignore`.
+- With cosmic-ray, keep its configuration in a committed TOML file, create a session with `cosmic-ray init <config> <session>`, run it with `cosmic-ray exec <config> <session>`, and report it with `cr-report <session>`. List only the changed modules as `module-path` on a work item.
+
+```toml
+[tool.mutmut]
+# Sort order: alphabetical, ascending, case-insensitive
+paths_to_mutate = [
+    "src/mylib/",
+]
+# Sort order: alphabetical, ascending, case-insensitive
+tests_dir = [
+    "tests/unit/",
+]
+```
