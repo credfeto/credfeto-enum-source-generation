@@ -2,7 +2,7 @@
 
 [Back to .NET Instructions](dotnet.instructions.md) | [Back to Global Instructions Index](index.md)
 
-Load this file when writing DI setup tests deriving from `DependencyInjectionTestsBase`, source-generated logging methods that need an `IsEnabled` guard, or any unit test, to check it is not unfalsifiable, and when writing property-based tests or a fuzz harness.
+Load this file when writing DI setup tests deriving from `DependencyInjectionTestsBase`, source-generated logging methods that need an `IsEnabled` guard, or any unit test, to check it is not unfalsifiable, and when writing property-based tests, a fuzz harness or a Stryker.NET mutation testing configuration.
 
 ## Registering Mocked Services
 
@@ -272,3 +272,37 @@ internal static class Program
     }
 }
 ```
+
+## Stryker.NET Configuration
+
+A `stryker-config.json` beside the solution; see [Mutation Testing](dotnet.instructions.md#mutation-testing-mandatory) for how it is run. JSON cannot hold comments, so the sort order is stated here: keys are in alphabetical order, `mutate` keeps the include pattern first and then the exclusions in alphabetical order, and the other arrays are in alphabetical order. Check the key names against the Stryker.NET version the repository pins.
+
+```json
+{
+  "stryker-config": {
+    "mutate": [
+      "**/*.cs",
+      "!**/*.Designer.cs",
+      "!**/*.g.cs",
+      "!**/*.g.i.cs"
+    ],
+    "project": "MyApp.Parsing.csproj",
+    "reporters": [
+      "html",
+      "json",
+      "progress"
+    ],
+    "solution": "MyApp.sln",
+    "test-projects": [
+      "MyApp.Parsing.Tests/MyApp.Parsing.Tests.csproj"
+    ],
+    "thresholds": {
+      "break": 0,
+      "high": 80,
+      "low": 60
+    }
+  }
+}
+```
+
+`break` stays at 0, because the score is gated by the [Mutation Score Ratchet](coverage-ratchet.instructions.md#mutation-score-ratchet), not by a fixed threshold in the tool. On a work item the diff run adds `--since:origin/main` on the command line rather than in this file, so the scheduled full run can use the same file.
