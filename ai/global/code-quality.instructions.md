@@ -120,6 +120,40 @@ A finding in code outside the current change follows [Pre-Existing Bugs Found Du
 
 These are the tools to propose; they are not pre-approved. Adding one to a repository that does not already reference it follows [Third-Party Packages Require Human Approval](packages.instructions.md#third-party-packages-require-human-approval-mandatory).
 
+## Mutation Testing (MANDATORY)
+
+Line coverage shows that a test ran a line, not that any test would notice the line changing. A mutation testing tool makes small changes (mutants) to the production code, such as flipping a comparison, removing a call or replacing a return value, and runs the unit tests against each one. A mutant the tests detect is killed; a mutant every test still passes against has survived, and marks behaviour no test checks.
+
+### Scope and Time Box
+
+- Mutate production code only, never test code, generated code, fuzz harnesses or benchmarks, and run only the unit tests against each mutant: never integration, benchmark or fuzz tests.
+- On a work item, mutate only the files the branch changes against `origin/main`, using the tool's diff or incremental mode.
+- Time-box every run: at most 15 minutes per language locally; a run still going after that is stopped. A run is a long-running command: start it in the background and wait for it as [One Long-Running Command at a Time](task-workflow.instructions.md#one-long-running-command) and [Finishing background work before handing back](task-workflow.instructions.md#background-command-wait) describe. A run that reaches its limit before it finishes is incomplete: report any survivors it already reported as findings, but never record its score.
+- A run needs a passing unit test suite first; a failing test makes every mutant look killed, so the run is void until the tests pass.
+- A language whose repository does not yet reference its mutation tool is not run: say so in the report and propose the tool as the table below describes, rather than install it.
+- The optional scheduled full-repository run is described in [Scheduled Mutation Testing Job](github-workflows.instructions.md#scheduled-mutation-testing-job), and the mutation score ratchet in [Mutation Score Ratchet](coverage-ratchet.instructions.md#mutation-score-ratchet).
+
+### Surviving Mutants Are Findings
+
+Each surviving mutant in the change is a finding, handled by P1 or P2, under the rule in P3:
+
+- **P1.** Add a test, or strengthen an existing test's assertions, so the test fails against the mutant and passes against the original code. The test checks behaviour through the code under test, never the mutated expression's text, following [unfalsifiable tests](agent-roles.instructions.md#unfalsifiable-tests).
+- **P2.** If no input can tell the mutant from the original, the mutated code is redundant or dead: remove or simplify it rather than writing a test for it.
+- **P3.** Never suppress, ignore or exclude a surviving mutant without a recorded reason: an exclusion in the tool's configuration or an inline suppression carries a comment saying why the mutant cannot be killed (for example, an equivalent mutant that only changes logging text), and the commit message repeats it.
+
+A surviving mutant in code the change did not touch, including unchanged lines of a changed file, follows [Pre-Existing Bugs Found During Work](#pre-existing-bugs-found-during-work-mandatory).
+
+### Mutation Testing Tools by Language
+
+| Language | Tool | Details |
+| --- | --- | --- |
+| .NET | Stryker.NET | [Mutation Testing](dotnet.instructions.md#mutation-testing-mandatory) |
+| JavaScript and TypeScript | StrykerJS | [Mutation Testing](npm.instructions.md#mutation-testing-mandatory) |
+| Python | mutmut (cosmic-ray where mutmut cannot run) | [Mutation Testing](python.instructions.md#mutation-testing-mandatory) |
+| Shell scripts | None | Not mutation tested |
+
+These are the tools to propose; they are not pre-approved. Adding one to a repository that does not already reference it follows [Third-Party Packages Require Human Approval](packages.instructions.md#third-party-packages-require-human-approval-mandatory). The commands each language's section gives are guidance: check them against the tool version the repository pins before relying on them.
+
 ## Mock Setup Helpers
 
 When a mock setup expression (NSubstitute, Moq, or equivalent) is used in more than one test, extract it into a dedicated `private static` method named `Mock<InterfaceName><MethodName>`, for example, `MockBranchClassificationIsPullRequest`. The helper accepts the mock instance and any variable arguments, and returns the configured mock (or `void` if chaining is not needed). Do not inline the same setup expression across multiple tests.
