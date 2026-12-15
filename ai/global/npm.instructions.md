@@ -91,7 +91,7 @@ This section gives the JavaScript and TypeScript tool for [Mutation Testing](cod
 
 - Use StrykerJS, configured in a `stryker.config.mjs` at the package root and run with `npx stryker run`.
 - Set `mutate` to the production source only, excluding test files, `fuzz/` harnesses and generated code, so the policy's scope holds on every run.
-- On a work item, mutate only the changed files: pass the production files `git diff --name-only origin/main...HEAD` lists as a comma-separated `--mutate` argument. Keep `incremental: true` as well, so a rerun on the same branch reuses the results for mutants whose code and tests have not changed. The scheduled full run uses the configured `mutate` patterns.
+- On a work item, mutate only the changed files: pass the production files `mcp__git__diff` with `base: main` lists as a comma-separated `--mutate` argument. Keep `incremental: true` as well, so a rerun on the same branch reuses the results for mutants whose code and tests have not changed. The scheduled full run uses the configured `mutate` patterns.
 - Add the incremental file (`reports/stryker-incremental.json` by default) and the `reports/` folder the reporters write to `.gitignore`.
 - Read the mutation score and the surviving mutants from the JSON or HTML report; the console summary omits each survivor's replacement.
 - Suppress a mutant that cannot be killed only with a `// Stryker disable next-line <mutator>: <reason>` comment giving the reason, as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) requires.
