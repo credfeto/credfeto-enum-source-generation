@@ -175,10 +175,10 @@ Never obtain an instance of a type by skipping its constructor (for example .NET
 
 ## Incidental File Cleanup
 
-- If a file you are already working on has issues unrelated to your current change (e.g. unused imports/usings, unreachable branches, inconsistent formatting, stale comments, duplicated code, code-analysis warnings, suppressions of code-analysis warnings, or lists missing a sort order comment), clean them up so the file is the best it can be, while keeping to existing project standards, not inventing new ones.
+- If a file you are already working on has issues unrelated to your current change (e.g. unused imports/usings, unreachable branches, inconsistent formatting, stale comments, duplicated code, code-analysis warnings, suppressions of code-analysis warnings, or lists missing a sort order comment, other than in MSBuild project files), clean them up so the file is the best it can be, while keeping to existing project standards, not inventing new ones.
 - Duplication is not limited to the file itself: if the file duplicates code found elsewhere in the repo, eliminate the duplication (e.g. extract to a shared location) as part of this cleanup.
 - Resolve code-analysis warnings in the file, including pre-existing ones unrelated to your change. Prefer removing an existing suppression by refactoring the underlying code over leaving the suppression in place. Do not add a new suppression as a way to close this out: adding one is prohibited without explicit written permission (see [Warning Suppression and Errors](dotnet.instructions.md#warning-suppression-and-errors) for the .NET-specific mechanics; the same fix-the-root-cause-don't-suppress principle applies in every language). An unsuppressed finding that CI reports on the PR is fixed even outside the files you are working on; see [Suppressed Analyzer Findings](#suppressed-analyzer-findings-sarif-summary-mandatory).
-- Add a missing sort order comment to every list in the file, finding the list's existing order first and falling back to the default order only when none exists, as [List Sort Order Comments](#list-sort-order-comments-mandatory) P3 and P4 describe. A missing comment is a cleanup type of its own, because the rule applies to every list and finding one without a comment is routine, not a defect.
+- Add a missing sort order comment to every list in the file (except in MSBuild project files, which [P6](#list-sort-order-comments-mandatory) exempts), finding the list's existing order first and falling back to the default order only when none exists, as [List Sort Order Comments](#list-sort-order-comments-mandatory) P3 and P4 describe. A missing comment is a cleanup type of its own, because the rule applies to every list and finding one without a comment is routine, not a defect.
 - Commit this cleanup separately from the feature/fix change.
 - If there are multiple distinct fix types in the file (e.g. unused imports and stale comments), fix and commit them one type at a time: each fix type is its own commit, per file.
 - Tests must pass after every cleanup commit.
@@ -248,17 +248,18 @@ Do not suppress or ignore deprecation warnings.
 - The only acceptable inline comments explain a non-obvious **why**: a hidden constraint, a subtle invariant, a deliberate workaround for a known bug. If removing the comment would not confuse a future reader, do not write it.
 - Do not write comments that describe what the code does; well-named identifiers already do that.
 - Do not reference the current task, issue, PR, or caller in comments; those belong in the commit message or PR description and rot as the codebase evolves.
-- A sort order comment above a list is always required and is not covered by the restrictions above; see [List Sort Order Comments](#list-sort-order-comments-mandatory).
+- A sort order comment above a list is always required (except in MSBuild project files, which P6 exempts) and is not covered by the restrictions above; see [List Sort Order Comments](#list-sort-order-comments-mandatory).
 
 ## List Sort Order Comments (MANDATORY)
 
 Lists with no stated order collect entries wherever each author puts them: at the end, next to a similar entry, or re-sorted some other way. Diffs get noisy, the same list ends up ordered differently across repositories, and nothing tells a reviewer or an agent which order is correct.
 
-- **P1.** Every list in code has a comment immediately above it that states its sort order. This covers array and collection literals and initialisers, and lists in configuration files such as YAML, JSON with comments, project files and workflow files.
+- **P1.** Every list in code has a comment immediately above it that states its sort order. This covers array and collection literals and initialisers, and lists in configuration files such as YAML, JSON with comments and workflow files.
 - **P2.** When adding, removing or editing an entry, keep the list in the order its comment states.
 - **P3.** When a list has no sort order comment, first look for an order the list already follows: a priority or precedence field on the entries, an order the consuming code relies on (execution or evaluation order, first match wins), or an order the surrounding code or documentation defines. If one exists, add a comment naming it and keep the list in that order; do not sort it alphabetically.
 - **P4.** Only when no defined order exists, add the default comment (alphabetical, ascending, case-insensitive) and sort the list to match.
 - **P5.** File formats that cannot hold comments, such as plain JSON, are exempt: keep whatever order the file already has.
+- **P6.** MSBuild project files (`.csproj`, `.fsproj`, `.vbproj`, `.props`, `.targets`) are exempt: their item lists are kept ordered by the repository's project-file tooling, so no sort order comment is added to them.
 
 A found order, where entries are tried in priority order:
 
