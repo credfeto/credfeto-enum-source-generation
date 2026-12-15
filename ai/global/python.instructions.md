@@ -83,7 +83,7 @@ This section gives the Python tools for [Mutation Testing](code-quality.instruct
 
 - Use mutmut, configured in a `[tool.mutmut]` table in `pyproject.toml` and run with `mutmut run`. mutmut needs `fork`, so it does not run natively on Windows; there, or wherever mutmut cannot run the project's tests, use cosmic-ray instead.
 - Set `paths_to_mutate` to the production package only and `tests_dir` to the unit tests only, so `fuzz/` harnesses, integration tests and generated code are never mutated or run.
-- On a work item, mutate only the changed files: pass `mutmut run` the mutant name patterns for the modules `git diff --name-only origin/main...HEAD` lists (for example `mutmut run "mylib.parser.*"`). The scheduled full run passes no pattern.
+- On a work item, mutate only the changed files: pass `mutmut run` the mutant name patterns for the modules `mcp__git__diff` with `base: main` lists (for example `mutmut run "mylib.parser.*"`). The scheduled full run passes no pattern.
 - List the surviving mutants with `mutmut results` and show each one's change with `mutmut show <mutant name>`; the mutation score is the killed mutants (timeouts included) divided by the killed and survived mutants.
 - Suppress a line that cannot be killed only with `# pragma: no mutate` followed by the reason, as [Surviving Mutants Are Findings](code-quality.instructions.md#surviving-mutants-are-findings) requires.
 - Add the `mutants/` folder mutmut writes, and cosmic-ray's session database, to `.gitignore`.
