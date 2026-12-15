@@ -8,9 +8,9 @@ Load this file when about to commit or acting as the Committer agent. See [git.i
 
 If a hook, formatter, commit message validation, linting or formatting rule, or ignore file fails a commit, stop and report the failure.
 
-- **Never create an empty commit.** Verify the staged diff lists at least one file before running `git commit`: `mcp__git__diff` with `base: staged` when the git MCP server is connected, otherwise `git -C <dir> diff --cached --name-only` (see [Read-Only Git via the git MCP](git.instructions.md#read-only-git-via-the-git-mcp-mandatory-when-available)).
+- **Never create an empty commit.** Verify the staged diff lists at least one file before calling `mcp__git__commit`: `mcp__git__diff` with `base: staged` (see [Git via the git MCP](git.instructions.md#git-via-the-git-mcp-mandatory)).
 - Never amend an existing commit; always create a new one.
-  - **Exception:** for a commit that has not yet been pushed to `origin`, the commit message may be amended (e.g. to fix wording or apply [Commit Message Format](#commit-message-format)). The set of files in the commit and their content must never be changed by such an amend, only the message.
+  - **Exception:** for a commit that has not yet been pushed to `origin`, the commit message may be amended (e.g. to fix wording or apply [Commit Message Format](#commit-message-format)) with `mcp__git__amend_message`, which refuses a pushed `HEAD` or anything staged. The set of files in the commit and their content must never be changed by such an amend, only the message.
 - Never fold separate changes into one commit (by amend or otherwise) and never squash; see [No Squashing](git-rebasing.instructions.md#no-squashing-mandatory).
 - Commit from a working tree that holds exactly one change, per [One change at a time](task-workflow.instructions.md#one-change-at-a-time). Never split a tree holding several changes into commits by file or by hunk; hand it back to the Orchestrator instead.
 - Push to `origin` after every commit, or once after a run of consecutive commits when pushes are batched; the branch is always pushed before PR Submitter or CI Monitor runs and before the session ends.
