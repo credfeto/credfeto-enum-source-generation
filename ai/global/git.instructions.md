@@ -18,9 +18,9 @@ Run `pre-commit-check` only in these cases:
 - **P2.** When rebasing: the [After Every Rebase](git-rebasing.instructions.md#after-every-rebase-mandatory) check.
 - **P3.** When explicitly asked to, whether in an interactive session or in an issue.
 
-There are no other times to run it. `git commit` runs the same hooks automatically, so running it separately before a commit only repeats work the commit does anyway and wastes time. The re-runs inside the rebase check in P2 are part of that check, not an extra trigger. When a commit fails on a hook, fix the cause and retry the commit: the retry runs the hooks again.
+There are no other times to run it. A commit (`mcp__git__commit`) runs the same hooks automatically, so running it separately before a commit only repeats work the commit does anyway and wastes time. The re-runs inside the rebase check in P2 are part of that check, not an extra trigger. When a commit fails on a hook, fix the cause and retry the commit: the retry runs the hooks again.
 
-The Code Tester, Code Fixer and Code Writer roles are never a trigger: they never run `pre-commit-check` and never ask another role to run it. A hook failure on `git commit` goes back through the Committer. A role never runs two unbounded commands (build, test suite, `pre-commit-check`, commit) at the same time; it runs them one after another.
+The Code Tester, Code Fixer and Code Writer roles are never a trigger: they never run `pre-commit-check` and never ask another role to run it. A hook failure on a commit goes back through the Committer. A role never runs two unbounded commands (build, test suite, `pre-commit-check`, commit) at the same time; it runs them one after another.
 
 ## Pre-Work Baseline Check (MANDATORY before starting any work)
 
@@ -36,7 +36,7 @@ pre-commit-check
 
 Always run this check in the background, because it is more likely than not to take a while to run; it is not an exception case to spot and handle specially. Backgrounding it does not mean walking away from it: you MUST then wait for it to finish and judge it by its exit code, in this same session, before doing anything else that depends on it. This is not optional and does not depend on how the check is invoked: see the mandatory [Background Tasks and Monitor Tool](task-workflow.instructions.md#background-tasks-and-monitor-tool-mandatory) rules for the waiting rules and the 30-minute deadline. A sub-agent may end its turn while the check runs, but must never report or hand back before its completion notification arrives. The main session of an unattended run must **not** end its turn while the check runs, because a fresh, single-phase invocation that is never resumed starts with no memory of the wait, and the backgrounded check is killed when the run ends, so the result is never seen. If your own session genuinely is interactive and resumable, confirm that explicitly before treating "come back to this later" as safe; absent that confirmation, assume it is not.
 
-- **P1.** <a id="baseline-autofix-own-commit"></a>If the check **auto-fixes** files (e.g. trailing whitespace, end-of-file) and everything else passes: commit those fixes in **their own commit** on the work branch before any new work separate from the requested work, then proceed. If no work branch exists yet (for example a new issue still waiting for plan approval), discard the auto-fixes instead, only in files that had no uncommitted changes before the check ran (`git -C <dir> checkout -- <files>`, after the `git status` check [Destructive Commands](#destructive-commands-mandatory) requires; the check regenerates them) and re-run the check once the work branch is created, because committing on `main` is forbidden. Do not open a separate branch or issue for them or add `Blocked`, because only one branch/PR is open per user per repository at a time, so a separate base-fix branch could never be opened alongside the work; the dedicated commit keeps the baseline fix distinguishable from the work in CI and review.
+- **P1.** <a id="baseline-autofix-own-commit"></a>If the check **auto-fixes** files (e.g. trailing whitespace, end-of-file) and everything else passes: commit those fixes in **their own commit** on the work branch before any new work separate from the requested work, then proceed. If no work branch exists yet (for example a new issue still waiting for plan approval), discard the auto-fixes instead, only in files that had no uncommitted changes before the check ran (`mcp__git__restore` with those `paths` and `worktree: true`, after the status check [Destructive Commands](#destructive-commands-mandatory) requires; the check regenerates them) and re-run the check once the work branch is created, because committing on `main` is forbidden. Do not open a separate branch or issue for them or add `Blocked`, because only one branch/PR is open per user per repository at a time, so a separate base-fix branch could never be opened alongside the work; the dedicated commit keeps the baseline fix distinguishable from the work in CI and review.
 - **P2.** <a id="baseline-manual-fix-then-proceed"></a>If the check **fails** with errors that require manual fixes: fix and commit them first, then proceed with the original work.
 - **P3.** <a id="baseline-still-fails-escalate"></a>If the check **still fails** after all fixing attempts and it meets the [stop condition](code-quality.instructions.md#pre-commit-stop-condition) in Fixing Pre-Commit Failures (otherwise keep fixing, as P2 requires), cite that condition and:
   - For an issue: comment on the issue, label it `Blocked`, and do not start work.
@@ -51,7 +51,7 @@ When picking up a **new issue** (branching fresh from `main`, not resuming an ex
 
 ## Pre-Commit Hook Verification (MANDATORY before blocking)
 
-Never block work based on inspecting config files and deducing that a tool might be missing. Always verify empirically: stage your changes and run `git commit` as normal. The pre-commit hook runs automatically and aborts the commit cleanly if it fails, leaving your staged changes intact. Only block if that actually fails with a real error.
+Never block work based on inspecting config files and deducing that a tool might be missing. Always verify empirically: stage your changes with `mcp__git__add` and commit with `mcp__git__commit` as normal. The pre-commit hook runs automatically and aborts the commit cleanly if it fails, leaving your staged changes intact. Only block if that actually fails with a real error.
 
 Inspecting `.pre-commit-config.yaml` and concluding a `language: system` tool is absent is not sufficient; the tool may be installed in a location not visible to `command -v` in the current shell context.
 
@@ -61,8 +61,8 @@ Build must pass and all tests must pass before committing or pushing. In a .NET 
 
 ## Pre-Commit Branch Check
 
-- Run `git -C <dir> branch --show-current` and confirm it is the expected working branch before staging or committing.
-- Never commit if the current branch is `main`.
+- Run `mcp__git__status` and confirm its branch is the expected working branch before staging or committing.
+- Never commit if the current branch is `main` (`mcp__git__commit` also refuses `main`, `master`, `develop`, `release/*` and a detached HEAD).
 - If the branch has switched to `main` and the upstream no longer exists (merged and deleted), create a new branch before continuing.
 
 ## GitHub Comment Bodies (MANDATORY)
@@ -92,44 +92,67 @@ When raising a GitHub issue autonomously (not directly requested by a human):
 
 ## GitHub API Proxy
 
-For full proxy behaviour, see [github-cli.instructions.md](github-cli.instructions.md#github-api-proxy-mandatory). In short: commit and push never go through the proxy or the GitHub API; use `git` CLI directly for those.
+For full proxy behaviour, see [github-cli.instructions.md](github-cli.instructions.md#github-api-proxy-mandatory). In short: commit and push never go through the proxy or the GitHub API; use the git MCP tools (`mcp__git__commit`, `mcp__git__push`) for those.
 
-## Running Git Commands in a Specific Directory
+## Git via the git MCP (MANDATORY)
 
-- Always use `git -C <dir> <command>`; never `cd <dir> && git <command>`.
-- `git -C` runs the command in the specified directory without changing the shell's working directory, using a single invocation and avoiding leaving the shell in the wrong directory for subsequent commands.
-- In Claude Code the `cd` form also triggers an unnecessary permission prompt for the directory change itself.
-- This applies to all git subcommands: `git -C /path status`, `git -C /path add`, `git -C /path commit`, etc.
-- For the read-only operations listed in [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available), use the git MCP tools instead when the server is connected; `git -C <dir>` is their fallback.
-
-## Read-Only Git via the git MCP (MANDATORY when available)
-
-When the `git` MCP server is connected, run these read-only operations through its tools rather than the `git` command line. The tools work on the repository the server was started in, take structured input that is checked before git runs, and need no shell quoting or `-C <dir>`. They still run git against the real `github.com` remote, so they are not a route through the GitHub API.
+Run every git operation through the `git` MCP server's tools (`mcp__git__*`). The raw `git` command line is denied to agents in every directory, so there is no fallback to it. The tools work on the repository the server was started in, take structured input that is checked before git runs, and need no shell quoting or directory option. They still run git against the real `github.com` remote, so they are not a route through the GitHub API.
 
 <!-- Sort order: the order an agent usually needs them in a session -->
 
 | Operation | git MCP tool | Replaces |
 | --- | --- | --- |
-| Branch, upstream ahead/behind, changed and untracked files, rebase or merge in progress | `mcp__git__status` | `git -C <dir> status` |
-| Diff summary plus the path of a full patch file: `base: main` for the branch since it left `origin/main`, `staged`, `unstaged`, `head`, or `ref` with a `ref` | `mcp__git__diff` | `git -C <dir> diff origin/main...HEAD`, `git -C <dir> diff --cached`, `git -C <dir> diff` |
-| Recent commits from a ref, optionally only those not on `main`, touching a path, or with signature status | `mcp__git__log` | `git -C <dir> log` |
-| Fetch every branch of `origin`, pruning remote-tracking refs that are gone | `mcp__git__fetch` | `git -C <dir> fetch origin`, `git -C <dir> fetch origin <branch>` |
+| Branch, upstream ahead/behind, changed and untracked files (`include_ignored` adds ignored ones), rebase or merge in progress | `mcp__git__status` | `git status`, `git branch --show-current` |
+| Diff summary plus the path of a full patch file: `base: main` for the branch since it left `origin/main`, `staged`, `unstaged`, `head`, or `ref` with a `ref`; `paths` limits it | `mcp__git__diff` | `git diff origin/main...HEAD`, `git diff --cached`, `git diff`, `git diff --name-only` |
+| Recent commits from a ref, optionally only those not on `main`, touching a path, or with signature status | `mcp__git__log` | `git log` |
+| Fetch every branch of `origin`, pruning remote-tracking refs that are gone | `mcp__git__fetch` | `git fetch origin`, `git fetch origin <branch>` |
+| A file's content at a ref | `mcp__git__show_file` | `git show <ref>:<path>` |
+| A commit's details and changed files, with the full patch in a file | `mcp__git__show_commit` | `git show <ref>` |
+| The SHA a ref points at | `mcp__git__rev_parse` | `git rev-parse <ref>` |
+| How far two refs are ahead of and behind each other, their merge base, and whether one is merged | `mcp__git__compare` | `git rev-list --count <base>..<head>`, `git merge-base` |
+| Local or `origin` remote-tracking branches with ahead/behind counts, optionally only those for one issue number | `mcp__git__branches` | `git branch -vv`, `git branch -r` |
+| Tracked files under a folder, optionally with untracked and ignored ones | `mcp__git__ls_files` | `git ls-files` |
+| The entries in a folder at a ref | `mcp__git__ls_tree` | `git ls-tree` |
+| Search tracked files, or the files at a ref | `mcp__git__grep` | `git grep` |
+| Commit identity and signing settings | `mcp__git__identity` | `git config --get user.name` and similar reads |
+| Host, owner and name of `origin` | `mcp__git__origin` | `git remote get-url origin` |
+| Branches on `origin` without fetching (one exact name, or all) | `mcp__git__ls_remote` | `git ls-remote --heads origin` |
+| Stage named paths or every change | `mcp__git__add` | `git add` |
+| Restore paths in the index, the work tree or both, from the index, `HEAD` or a `source` ref | `mcp__git__restore` | `git restore`, `git checkout -- <path>` |
+| Delete or untrack a tracked file or folder | `mcp__git__rm` | `git rm`, `git rm --cached` |
+| Move or rename a tracked file or folder | `mcp__git__mv` | `git mv` |
+| Apply a text patch, or only check that it applies | `mcp__git__apply` | `git apply` |
+| Commit what is staged, signed, running the hooks | `mcp__git__commit` | `git commit` |
+| Replace the message of an unpushed `HEAD` | `mcp__git__amend_message` | `git commit --amend` (message only) |
+| Push the current branch to `origin`, setting the upstream; `force_with_lease` for a rebased branch | `mcp__git__push` | `git push -u origin <branch>`, `git push --force-with-lease` |
+| Switch to an existing local branch, or create one tracking `origin`'s branch of that name | `mcp__git__switch` | `git switch <branch>` |
+| Create a branch (from `origin/main` by default) and switch to it | `mcp__git__create_branch` | `git switch -c <branch> origin/main` |
+| Check out a PR's head, detached | `mcp__git__switch_to_pr` | `git fetch origin pull/<number>/head`, `git switch --detach FETCH_HEAD` |
+| Fast-forward the current branch to its upstream | `mcp__git__fast_forward` | `git merge --ff-only origin/<branch>`, `git pull --ff-only` |
+| Delete a fully pushed and merged local branch | Only when `origin` is the only remote (otherwise ask): `mcp__git__fetch`, then `mcp__git__delete_branch` only if the fetch succeeded | `git fetch --all --prune`, `git branch -d <branch>` |
+| Rebase the current branch onto `origin/main` | `mcp__git__rebase_on_main` | `git fetch origin main`, `git rebase origin/main` |
+| Continue a rebase once its conflicts are resolved and staged | `mcp__git__rebase_continue` | `git rebase --continue` |
+| Abort a rebase | `mcp__git__rebase_abort` | `git rebase --abort` |
+| Stash changes, untracked files included by default | `mcp__git__stash_push` | `git stash -u` |
+| List, show or pop stash entries | `mcp__git__stash_list`, `mcp__git__stash_show`, `mcp__git__stash_pop` | `git stash list`, `git stash show`, `git stash pop` |
 
-- **P1.** Use the tool whenever the server is connected. If it is listed but deferred, load it by name through tool search, then call it.
-- **P2.** Fall back to `git -C <dir> <command>` only when the server is not connected in this session, or the operation needs an option the tool does not offer (for example `git -C <dir> fetch --all --prune` in [Deleting Local Branches](#deleting-local-branches), which needs every remote, and `git -C <dir> fetch origin pull/<number>/head` in [Reviewing a PR Locally](#reviewing-a-pr-locally), which needs a ref outside `origin`'s branches and the `FETCH_HEAD` it leaves). Say so in your report when you fall back because the server is not connected: a configured server that failed to connect is a fault to fix.
-- **P3.** `mcp__git__fetch` has no ref parameter and always fetches every branch of `origin`, so it satisfies every rule that asks for `git -C <dir> fetch origin <branch>` (including `main`); it updates `origin/main` and `origin/<branch>` together. It does not fetch other refs such as `pull/<number>/head`.
-- **P4.** This covers read-only operations only. Every operation that changes the repository (stage, commit, push, rebase, `git switch`, `git restore`) keeps the rules written for it in this file and in [git-commits.instructions.md](git-commits.instructions.md) and [git-rebasing.instructions.md](git-rebasing.instructions.md); deleting or renaming a tracked file is covered in [Deleting or Renaming Tracked Files](#deleting-or-renaming-tracked-files-mandatory).
+- **P1.** Use the tool for every git operation. If it is listed but deferred, load it by name through tool search, then call it.
+- **P2.** <a id="git-mcp-not-connected"></a>If the git MCP server is not connected in this session, or its server instructions name a different repository from the one being worked on, stop and report that the git MCP server is not connected (or is bound to another repository). Never run the `git` command line instead. A configured server that failed to connect is a fault to fix, not a missing capability.
+- **P3.** <a id="git-operation-no-tool"></a>An operation no tool covers is not available to agents, for example `git reset`, `git clean`, `git cherry-pick`, a merge that is not a fast-forward, `git range-diff`, `git worktree`, a `git config` write, fetching a remote other than `origin`, and deleting a remote branch. Stop and report it, naming the operation, and leave it to the human; never get the same effect another way (see [A Hook Block Is Not a Puzzle to Solve](claude-hooks.instructions.md#a-hook-block-is-not-a-puzzle-to-solve-never-work-around-it-mandatory)).
+- **P4.** `mcp__git__fetch` has no ref parameter and always fetches every branch of `origin`, so it satisfies every rule that asks for a fetch of `origin/<branch>` (including `main`); it updates `origin/main` and `origin/<branch>` together. It does not fetch other refs: use `mcp__git__switch_to_pr` for a PR's head.
+- **P5.** A tool's refusal is its guard working, for example `mcp__git__push` refusing `main` or `mcp__git__rm` refusing a file with uncommitted changes. Follow the procedure written for that case, or report the refusal with its output verbatim as [Command Failure Reporting](#command-failure-reporting-mandatory) requires; never work around it.
+- **P6.** Where a tool lists at most 200 entries, it writes the full list to a file and returns that file's path when there are more: read that file rather than treating the shortened list as complete.
 
 ## File Names and Git File Lists (MANDATORY)
 
 - Name every file you create with ASCII characters only, because git, shells and CI tools quote, escape or mangle non-ASCII names and break the scripts that read them.
 - Read git file lists NUL-separated, never split on newlines: files from elsewhere may have any name, and without `-z` git quotes and escapes non-ASCII or quote-containing paths, so the printed names no longer match the files:
-  - Produce the list with `-z`: `git ls-files -z`, `git diff --name-only -z`.
+  - In committed scripts and workflows, produce the list with `-z`: `git ls-files -z`, `git diff --name-only -z`. An agent lists files with `mcp__git__ls_files` or `mcp__git__diff` instead, which return structured paths.
   - Split captured output with `split('\0').filter(Boolean)`, because `-z` also ends the last entry with NUL and a plain split leaves a trailing empty name; for shell scripts see [Git File Lists](shell-scripts.instructions.md#git-file-lists).
 
 ## Deleting or Renaming Tracked Files (MANDATORY)
 
-- When a git MCP server bound to the repository being worked on is connected, delete a tracked file with `mcp__git__rm` and rename or move one with `mcp__git__mv`, because the server checks every path before git sees it and acts only inside its own repository.
+- Delete a tracked file with `mcp__git__rm` and rename or move one with `mcp__git__mv`, because the server checks every path before git sees it and acts only inside its own repository. When the git MCP server is not connected, or is bound to a different repository, stop and report it as [Git via the git MCP](#git-mcp-not-connected) P2 says.
 - Each of those tools changes the work tree and stages the change in one call; stage any other change with `mcp__git__add`, naming only the work item's own paths, never a moved or renamed folder as a whole.
 - `mcp__git__rm` refuses a file with uncommitted changes. Recover in this order:
   - **P1.** Run the [delete checks](#tracked-file-delete-checks).
@@ -137,59 +160,40 @@ When the `git` MCP server is connected, run these read-only operations through i
   - **P3.** Call `mcp__git__rm` again.
 - `mcp__git__mv` refuses a destination that exists: run the [rename checks](#tracked-file-rename-checks).
 - To rename or move a folder with `mcp__git__mv`, run the [folder move checks](#tracked-folder-move-checks), before the call and once it returns, because nothing refuses a folder that holds untracked or ignored files.
-- Never fall back to plain `rm`/`mv` to get past either refusal, because the refusal is what stops uncommitted edits being lost or an existing file being overwritten, and the plain commands skip that guard.
-- When no git MCP server bound to the repository is connected (none is connected, or its server instructions name a different repository), use the plain commands below. Nothing refuses an unsafe plain `rm` or `mv`, so run the checks below before every one, not only after a refusal.
-- Delete a tracked file with `rm <path>`, after the [delete checks](#tracked-file-delete-checks), then stage the deletion with `git -C <dir> add -A <path>`.
-- Delete only tracked files on the plain route, and never run `rm -r` or `rm -rf` on a folder, because that also deletes the folder's untracked and ignored files (such as `.env` or local config), which git cannot recover. To delete a tracked folder:
-  - **P1.** Run the [delete checks](#tracked-file-delete-checks) and `git -C <dir> status --ignored -uall -- <path>`; if it lists any untracked or ignored file, stop and ask. Then list its tracked files with `git -C <dir> ls-files -z -- <path>`.
-  - **P2.** `rm` the listed files, written out as literal operands (several per command is fine), never through `xargs`, a loop or `$(...)`, then stage the deletions with `git -C <dir> add -u -- <path>`, which stages only changes to tracked files, so nothing untracked under the folder is committed.
-  - **P3.** If the folder itself must go, remove the folders left empty with `rm -d <folder>`, deepest first, which refuses a folder that is not empty.
-- Rename or move a single tracked file with `mv <old> <new>`, after the [rename checks](#tracked-file-rename-checks), then stage both paths with `git -C <dir> add -A <old> <new>`, so that git records a rename rather than a deletion with an unrelated untracked file beside it.
-- Never use that single-file route for a folder, because `mv` carries the folder's untracked files and the files ignored only by rules tied to the old path along with it, and staging the new path would commit them. To rename or move a tracked folder:
-  - **P1.** Run the [rename checks](#tracked-file-rename-checks) and the [folder check before the move](#folder-move-check-before).
-  - **P2.** `mv <old> <new>`.
-  - **P3.** Stage with `git -C <dir> add -u -- <old>`, then `git -C <dir> add -- <new>`; after a clean P1, `<new>` holds only formerly tracked files. Then run the [folder check after the move](#folder-move-check-after).
-- <a id="tracked-file-delete-checks"></a>The delete checks, for either route: run the `git status` check [Destructive Commands](#destructive-commands-mandatory) requires, and stash or commit as that section says any edits to the file you did not just create and intend to discard. `git status` does not list ignored files, so delete only paths git tracks (`mcp__git__rm` removes only tracked files, even with `recursive: true`).
-- <a id="tracked-file-rename-checks"></a>The rename checks, for either route: the destination must not exist on disk, tracked, untracked or ignored (choose one that does not, or deal with the existing file first), and its folder must exist (create it if it is missing). `git status` does not list ignored files, so check the path itself.
-- <a id="tracked-folder-move-checks"></a>The folder move checks, for either route, because a folder move carries the folder's untracked files and the files ignored only by rules tied to the old path to the new path, where staging could commit them. Run them with the git CLI, because `mcp__git__status` takes no path:
-  - **P1.** <a id="folder-move-check-before"></a>Before the move, run `git -C <dir> status --ignored -uall -- <old>`; if it lists any untracked or ignored file, stop and ask.
-  - **P2.** <a id="folder-move-check-after"></a>Once the move is staged, run `git -C <dir> status --ignored -uall -- <new>`; if it lists any untracked or ignored file, stop and ask (after a clean P1, an ignore rule matches the new path).
-- Never use `git rm` or `git mv`, because the `enforce-git-policy` hook refuses them (see [Installed Hook Set](claude-hooks.instructions.md#reference-installed-hook-set)). The git MCP tools and, for a form that deletes or moves the file in the work tree, the plain `rm`/`mv` route are the sanctioned alternatives whichever hook version is installed, even an older one whose deny message says not to reach the same outcome another way, because, followed as this section gives them (the folder procedures included), they produce the same staged change as `git rm`/`git mv`, the MCP tools act only inside their own repository and `enforce-allowed-dirs` still checks every path given to `rm`/`mv`. This sanction is not a precedent for any other hook block; for those, follow [A Hook Block Is Not a Puzzle to Solve](claude-hooks.instructions.md#a-hook-block-is-not-a-puzzle-to-solve-never-work-around-it-mandatory).
-- <a id="git-rm-no-plain-route"></a>The hook stops these forms outright when they come before the first `--` that ends the options (a `--` given as the value of `--pathspec-from-file` does not end them), and the plain `rm`/`mv` route does not apply to them:
-  - `git rm --cached` (untrack a file but keep it): use `mcp__git__rm` with `cached: true` when a git MCP server bound to the repository is connected. Otherwise stop and report the block verbatim as [the hook is too strict](claude-hooks.instructions.md#hook-too-strict); never run plain `rm`, which deletes the file you meant to keep.
-  - A dry run (`-n`, `--dry-run`): needs no replacement; do not run one.
-  - An argument the hook cannot resolve (`$VAR`, `$(...)`, an escaped `$'...'` or an unquoted brace expansion): work out which form the command was (deleting or moving the file, or `--cached`) and follow that form's route, never assuming the plain `rm`/`mv` route.
+- Never use plain `rm`/`mv`, or `rm -r` on a folder, to delete or move a tracked file, including to get past either refusal, because the refusal is what stops uncommitted edits being lost or an existing file being overwritten, the plain commands skip that guard, and `rm -r` also deletes the folder's untracked and ignored files (such as `.env` or local config), which git cannot recover. A hook's deny message for `git rm` or `git mv` that names a plain `rm`/`mv` route does not sanction it: use `mcp__git__rm` or `mcp__git__mv`.
+- <a id="tracked-file-delete-checks"></a>The delete checks: run the status check [Destructive Commands](#destructive-commands-mandatory) requires, and stash or commit as that section says any edits to the file you did not just create and intend to discard. `mcp__git__status` lists ignored files only with `include_ignored`, so delete only paths git tracks (`mcp__git__rm` removes only tracked files, even with `recursive: true`).
+- <a id="tracked-file-rename-checks"></a>The rename checks: the destination must not exist on disk, tracked, untracked or ignored (choose one that does not, or deal with the existing file first), and its folder must exist (create it if it is missing). `mcp__git__status` lists ignored files only with `include_ignored`, so check the path itself.
+- <a id="tracked-folder-move-checks"></a>The folder move checks, because a folder move carries the folder's untracked files and the files ignored only by rules tied to the old path to the new path, where staging could commit them. Run them with `mcp__git__ls_files`, because `mcp__git__status` takes no path:
+  - **P1.** Before the move, call `mcp__git__ls_files` with `path` `<old>`, `untracked: true` and `ignored: true`; if it lists any untracked or ignored entry, stop and ask.
+  - **P2.** Once the move is staged, call `mcp__git__ls_files` with `path` `<new>`, `untracked: true` and `ignored: true`; if it lists any untracked or ignored entry, stop and ask (after a clean P1, an ignore rule matches the new path).
+- <a id="git-rm-no-plain-route"></a>Untracking a file but keeping it (`git rm --cached`) is `mcp__git__rm` with `cached: true`; never run plain `rm`, which deletes the file you meant to keep. A dry run (`git rm -n`) needs no replacement; do not run one.
 
 ## Destructive Commands (MANDATORY)
 
-Before any command that can discard uncommitted work (`git reset --hard`, `git checkout`/`restore` over tracked files, `git clean`), run `git status` first. If it shows uncommitted changes you did not just create and intend to discard, stash them (`git -C <dir> stash -u`, `-u` to include untracked files) or commit them before proceeding. Running the destructive command directly on the assumption the tree is clean, without checking, silently discards any uncommitted work that is there; the check costs one command and is never skippable "because it should be clean".
-
-Run that status check with `mcp__git__status` when the git MCP server is connected; see [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available).
+Before any operation that can discard uncommitted work (`mcp__git__restore` with `worktree` over tracked files, or `mcp__git__rebase_abort`, which discards the conflict resolutions made so far), run `mcp__git__status` first. If it shows uncommitted changes you did not just create and intend to discard, stash them (`mcp__git__stash_push`, which includes untracked files by default) or commit them before proceeding. <a id="destructive-commands-rebase-exemption"></a>While a rebase is stopped on a conflict, the status check still runs, but restoring an unmerged path as [Resolving Rebase Conflicts](git-rebasing.instructions.md#resolving-rebase-conflicts) P1 says, and calling `mcp__git__rebase_abort` to abandon the rebase as its P4 says, are exempt from the stash-or-commit requirement: never stash or commit in the middle of a rebase, because a commit there becomes part of the rebased history and a stash takes away the resolutions the rebase needs to continue. Running the destructive operation directly on the assumption the tree is clean, without checking, silently discards any uncommitted work that is there; the check costs one call and is never skippable "because it should be clean". `git reset --hard` and `git clean` have no tool and are not available to agents, as [Git via the git MCP](#git-operation-no-tool) P3 says.
 
 ## Reviewing a PR Locally
 
-Check a PR out with git, because commit, push and fetch always go through git (the `git` CLI, or the git MCP tools for a fetch) against the real `github.com` remote (see [GitHub API Proxy](github-cli.instructions.md#github-api-proxy-mandatory)). Run each step as its own command:
+Check a PR out with the git MCP tools, because commit, push and fetch always go through git against the real `github.com` remote (see [GitHub API Proxy](github-cli.instructions.md#github-api-proxy-mandatory)):
 
-- For a review that makes no commits: `git -C <dir> fetch origin pull/<number>/head`, then `git -C <dir> switch --detach FETCH_HEAD`, run back to back so that no other fetch rewrites `FETCH_HEAD` in between. This checks out the PR head with no local branch, so nothing is left to delete, and it works for a fork PR too. When the review is done, switch back to the branch being worked on (`git -C <dir> switch <branch>`), so that later commits are not made on a detached HEAD.
-- To add commits to a same-repository PR: fetch the head branch (`mcp__git__fetch` when the git MCP server is connected, otherwise `git -C <dir> fetch origin <headRefName>`; see [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available)), then `git -C <dir> switch <headRefName>`, using the head branch name shown on the PR, then `git -C <dir> merge --ff-only origin/<headRefName>`. The merge is needed because a local branch that already exists can be behind the PR's current head; if it cannot fast-forward, stop and report it. Never create a separate review branch, because the head branch already exists and a copy only leaves a branch that later needs cleaning up.
+- For a review that makes no commits: `mcp__git__switch_to_pr` with the PR `number`, which fetches the PR's head and checks it out with HEAD detached, so no local branch is left to delete, and it works for a fork PR too. When the review is done, switch back to the branch being worked on (`mcp__git__switch` with that `branch`), so that later commits are not made on a detached HEAD.
+- To add commits to a same-repository PR: `mcp__git__fetch`, then `mcp__git__switch` with the head branch name shown on the PR (it creates a local branch tracking `origin`'s branch when there is none), then `mcp__git__fast_forward`, which is needed because a local branch that already exists can be behind the PR's current head; if it refuses, the branch cannot fast-forward, so stop and report it. Never use `mcp__git__switch_to_pr` for this, because it leaves HEAD detached, and never create a separate review branch, because the head branch already exists and a copy only leaves a branch that later needs cleaning up.
 
 A fork PR's commits live on the fork, so it can be reviewed detached but commits cannot be pushed to it through `origin`.
 
 ## Deleting Local Branches
 
-An agent may delete a local branch without asking only when all of these hold:
+An agent may delete a local branch without asking only when `origin` is the clone's only remote, and only by the sequence below. No git MCP tool lists a clone's remotes (`mcp__git__origin`, `mcp__git__ls_remote`, `mcp__git__branches` and `mcp__git__fetch` see `origin` alone), so treat `origin` as the only remote only when the agent cloned the repository itself or the setup is known to use `origin` alone; otherwise ask the human first. `mcp__git__delete_branch` fetches every remote and does not promise to refuse when one of those fetches fails, so a stale ref on another remote can make unpushed commits look safe.
 
-- After `git -C <dir> fetch --all --prune` has succeeded, `git -C <dir> rev-list <branch> --not --remotes`, run as a separate command, prints nothing, so every commit on the branch is on some remote-tracking branch and nothing is lost by deleting it. Use `--all` because `--not --remotes` trusts the remote-tracking refs of every remote, while a fetch without it refreshes only the default remote. Use `--prune` because a fetch without it keeps the remote-tracking ref of a remote branch that has since been deleted, and that stale ref would make commits that are no longer on any remote look safe. Pass it explicitly even on a machine that sets `fetch.prune`, because the rule cannot rely on local git configuration.
-- If `git -C <dir> fetch --all --prune` exits non-zero (for example because one stale or unreachable remote makes `--all` fail), do not delete any branch. Keep every branch and report the fetch failure output verbatim, so the human can fix or remove the broken remote. Do not retry with a narrower fetch (a single remote, or without `--all`), because that would bypass the check.
-- The branch is not checked out in any worktree, including one a human created (`git -C <dir> worktree list`).
-- It is not `main`, `master`, `develop` or `release/*`.
+- **P1.** Call `mcp__git__fetch`, which fetches `origin` and prunes its remote-tracking refs that are gone from it. If it fails, delete no branch: stop and report its output verbatim, because a stale remote-tracking ref can make a branch look pushed or merged when it is not.
+- **P2.** Only once P1 has succeeded, call `mcp__git__delete_branch`, which applies the remaining checks itself: it fetches every remote with pruning first, then refuses `main`, `master`, `develop` and `release/*`, a branch checked out in any worktree (including one a human created), and a branch with commits that are on no remote-tracking branch, and deletes with `git branch -d`, which also refuses a branch that is not merged. It never force-deletes.
 
-Then delete it with `git -C <dir> branch -d <branch>`; never use `-D`. `-d` checks the branch against its upstream, or against HEAD when it has none, so it can refuse a branch that passed the `rev-list` check. If it refuses, keep the branch and report it rather than setting an upstream or forcing the deletion. Deleting a remote branch, or a local branch that fails any of these checks, still needs human approval.
+If it refuses, keep the branch and report the output verbatim, so the human can fix a broken remote or decide; never set an upstream, force the deletion or get round the refusal another way. Deleting a remote branch, or a local branch the tool refuses, still needs human approval.
 
 ## Avoid `git worktree`
 
 - Do not use `git worktree` or the native `EnterWorktree` tool to create additional working trees for a repo.
-- Switch branches in the existing working directory (`git -C <dir> checkout <branch>` / `git -C <dir> switch <branch>`) instead.
+- Switch branches in the existing working directory (`mcp__git__switch`) instead.
 
 ## Branching
 
@@ -197,41 +201,29 @@ Then delete it with `git -C <dir> branch -d <branch>`; never use `-D`. `-d` chec
 - Ensure `main` is up-to-date with `origin` before starting.
 - Continue in the same branch until the task changes.
 - Before continuing work on an existing branch, check if `origin/main` has advanced; if so, rebase first. This is done as part of the [Pre-Work Baseline Check](#pre-work-baseline-check-mandatory-before-starting-any-work) above, before the baseline hook runs; see [git-rebasing.instructions.md](git-rebasing.instructions.md) for the rebase procedure and version-conflict resolution.
-- **Before creating a new branch for an issue, check whether one already exists for it**: a previous session may have pushed work and then been interrupted before ever opening a PR. This is the branch-only counterpart to the PR check in [task-workflow.instructions.md's "Bot-Created PRs" section](task-workflow.instructions.md#bot-created-prs-mandatory-treat-as-your-own) ("Checking for existing work before branching"). The glob matches the `<type>/<issue-number>-<name>` convention below (see [Branch Naming](#branch-naming)):
-
-  ```bash
-  git -C <dir> ls-remote --heads origin "*/<issue-number>-*"
-  ```
-
-  - No match: branch fresh from `main` as normal.
-  - Match found: fetch it (`mcp__git__fetch` when the git MCP server is connected, per [Read-Only Git via the git MCP](#read-only-git-via-the-git-mcp-mandatory-when-available)) and compare against `main`:
-
-    ```bash
-    git -C <dir> fetch origin <branch>
-    git -C <dir> rev-list --count origin/main..origin/<branch>
-    ```
-
-    - `0` (not ahead of `main`): branch fresh from `main` as normal.
-    - `>0`: check it out and continue from there instead of branching again, rebasing first per the bullet above if `origin/main` has advanced.
+- **Before creating a new branch for an issue, check whether one already exists for it**: a previous session may have pushed work and then been interrupted before ever opening a PR. This is the branch-only counterpart to the PR check in [task-workflow.instructions.md's "Bot-Created PRs" section](task-workflow.instructions.md#bot-created-prs-mandatory-treat-as-your-own) ("Checking for existing work before branching"). Call `mcp__git__fetch`, then `mcp__git__branches` with `remote: true` and `issue` `<issue-number>`, which keeps only the branches named `<type>/<issue-number>-<name>` (see [Branch Naming](#branch-naming)):
+  - No match: check the local branches too, with `mcp__git__branches` and the same `issue`, because a previous session whose push was denied leaves its branch only in this clone, and `mcp__git__create_branch` refuses a name that already exists locally. If one or more local branches match, neither switch to one nor branch fresh: stop and ask the human which, if any, to continue, naming each matching branch with what `mcp__git__branches` shows for it (its upstream, whether that upstream is gone, and how many commits it is ahead and behind), because nothing shows whether a local-only branch is still live work or which of several matches is the current one. Only when neither lists a match, branch fresh from `main` as normal, with `mcp__git__create_branch`.
+  - Match found: compare it against `main` with `mcp__git__compare` (`head` `origin/<branch>`, `base` `origin/main`):
+    - `ahead` is `0` (not ahead of `main`): use the existing branch rather than branching fresh, because `mcp__git__create_branch` refuses a name that already exists locally or on `origin`. Switch to it with `mcp__git__switch` (which creates a local branch tracking `origin`'s when there is none), then `mcp__git__fast_forward` to bring a local copy that already existed level with `origin`'s branch, then bring it level with `main` by the [When to Rebase](git-rebasing.instructions.md#when-to-rebase) procedure. If `mcp__git__fast_forward` or `mcp__git__rebase_on_main` refuses (for example a stale local copy holding commits `origin`'s branch lacks, which the comparison against `origin/<branch>` does not show), stop and report its output verbatim as [Command Failure Reporting](#command-failure-reporting-mandatory) requires; never pick another branch name or get round the refusal another way.
+    - `ahead` is more than `0`: switch to it with `mcp__git__switch` and continue from there instead of branching again, rebasing first per the bullet above if `origin/main` has advanced.
 
 ## Pushing Branches
 
-- **Always push a new branch with `-u`** to set up tracking: `git -C <repodir> push -u origin <branch>`.
-- Subsequent pushes on a tracked branch can use `git -C <repodir> push`.
-- **Never push without `-u` on the first push**: without it the branch has no upstream and later `git push` and `git pull` commands will fail.
+- Push with `mcp__git__push`. It pushes the current branch to the branch of the same name on `origin` and sets the upstream itself when the branch has none, so the first push needs nothing extra.
+- It refuses `main`, `master`, `develop`, `release/*`, `origin`'s default branch, a detached HEAD and a rebase or merge in progress. Set `force_with_lease` only for a rebased branch, under [Force-Pushing a Rebased Branch](git-rebasing.instructions.md#force-pushing-a-rebased-branch-mandatory).
 
 ## Command Failure Reporting (MANDATORY)
 
-When any git command fails (push, rebase, fetch, etc.), you **must** quote the exact stdout and stderr output verbatim in any issue or PR comment before posting any explanation or diagnosis. Never substitute a narrative about why a command might have failed for the actual error output.
+When any git operation fails or a git MCP tool refuses it (push, rebase, fetch, etc.), you **must** quote the exact output verbatim in any issue or PR comment before posting any explanation or diagnosis: the git output the tool returns, or the content of the output file whose path it returns. Never substitute a narrative about why an operation might have failed for the actual error output.
 
-Run the failing command as its own call, then paste its output, unchanged, into the comment body of a separate `mcp__cfwf__comment_add` call:
+Paste that output, unchanged, into the comment body of a separate `mcp__cfwf__comment_add` call:
 
 ```text
 mcp__cfwf__comment_add  repo: OWNER/REPO  pr: NUMBER
   body:
-  git push failed with:
+  mcp__git__push failed with:
 
-  <exact stdout and stderr of the failed command>
+  <exact git output the tool returned>
 ```
 
 This rule exists because AI-generated diagnoses of command failures are frequently wrong. The verbatim output is always correct; the explanation is not.
