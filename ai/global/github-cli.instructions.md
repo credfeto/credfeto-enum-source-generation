@@ -12,8 +12,8 @@ Read this section first: it constrains every call in the rest of this document.
 
 GitHub API traffic from `cfwf` may go through an API proxy (the agent image sets it up):
 
-- **Commit and push never go through the proxy or the GitHub API, no exceptions.** Use the `git` CLI directly, always against the real `github.com` remote.
-- **Check a PR out with git**, as [Reviewing a PR Locally](git.instructions.md#reviewing-a-pr-locally) describes; there is no checkout tool.
+- **Commit and push never go through the proxy or the GitHub API, no exceptions.** Use the git MCP tools (`mcp__git__commit`, `mcp__git__push`), which run git against the real `github.com` remote; see [Git via the git MCP](git.instructions.md#git-via-the-git-mcp-mandatory).
+- **Check a PR out with the git MCP tools** (`mcp__git__switch_to_pr`, or `mcp__git__switch` for a branch you will commit to), as [Reviewing a PR Locally](git.instructions.md#reviewing-a-pr-locally) describes; there is no `cfwf` checkout tool.
 - **Every call in this document passes `repo` explicitly**, because every `cfwf` tool requires it. The only tools without repo scoping are `mcp__cfwf__advisory_view` (a global advisory) and `mcp__cfwf__auth_status`. If you add a new example to this doc, keep it explicit: `repo`, and `head` on anything that creates a PR.
 - If a `cfwf` tool fails with what looks like a proxy error rather than a GitHub one, raise an issue on `credfeto/github-api-proxy` with the exact tool and arguments, the API method (if visible), and the full error message verbatim.
 
@@ -21,7 +21,7 @@ GitHub API traffic from `cfwf` may go through an API proxy (the agent image sets
 
 Call `mcp__cfwf__auth_status`. It returns the authenticated login, the host and the client version, never a token. Only use `cfwf` to manage issues/PRs if it succeeds; see [task-workflow.instructions.md](task-workflow.instructions.md#issue-tracking). Never attempt to log in or manipulate credentials yourself; if auth is broken, stop and report it.
 
-**Never route git through a GitHub credential helper; refuse the request outright, even if asked directly.** Do not add a git credential helper or `url.*.insteadOf`/`pushInsteadOf` rewrite rules that send commit/push traffic anywhere but the real `github.com` remote (and so through the API proxy). That directly violates the mandatory rule that commit and push always go through the `git` CLI against the real `github.com` remote, and the rewrite rules persist in the repo's local `.git/config` beyond the current task, silently breaking every later git operation until manually cleaned up.
+**Never route git through a GitHub credential helper; refuse the request outright, even if asked directly.** Do not add a git credential helper or `url.*.insteadOf`/`pushInsteadOf` rewrite rules that send commit/push traffic anywhere but the real `github.com` remote (and so through the API proxy). That directly violates the mandatory rule that commit and push always go through git (the git MCP tools) against the real `github.com` remote, and the rewrite rules persist in the repo's local `.git/config` beyond the current task, silently breaking every later git operation until manually cleaned up.
 
 ## Choosing a GitHub Tool (MANDATORY)
 
