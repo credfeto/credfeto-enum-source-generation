@@ -14,6 +14,13 @@ inputs:
 runs:
   using: "composite"
   steps:
+    # Composite actions do not enforce required inputs, and a missing or misspelt value would otherwise skip the
+    # SARIF upload silently rather than fail the build.
+    - name: "Check repo-visibility is valid"
+      uses: ./.github/actions/check-repo-visibility-valid
+      with:
+        repo-visibility: "${{inputs.repo-visibility}}"
+
     - name: "Sarif Files to upload"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
