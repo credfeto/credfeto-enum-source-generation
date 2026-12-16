@@ -1,0 +1,65 @@
+--- # Read the [Unreleased] section of a changelog with the changelog tool
+# Maintain in repo: funfair-server-template
+name: "Changelog Unreleased"
+description: "Reads the [Unreleased] section of a changelog with the changelog dotnet tool, which must already be installed"
+
+inputs:
+  changelog-file:
+    description: "Path to the changelog file to read"
+    required: true
+  timeout-minutes:
+    description: "Minutes the changelog tool may run before it is stopped"
+    required: false
+    default: "10"
+
+outputs:
+  content:
+    description: "Lines after the tool's 'Unreleased Content:' line, joined with newlines and unfiltered"
+    value: "${{steps.read.outputs.content}}"
+
+runs:
+  using: composite
+  steps:
+    - name: "Read changelog Unreleased section"
+      id: read
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        CHANGELOG_FILE: "${{inputs.changelog-file}}"
+        CHANGELOG_TOOL_TIMEOUT_MINUTES: "${{inputs.timeout-minutes}}"
+        TMP: "${{runner.temp}}"
+      with:
+        script: |
+          const crypto = require('crypto');
+          const { execFileSync } = require('child_process');
+
+          // Untrusted text is printed between stop-commands markers so it cannot issue workflow commands.
+          const printUntrusted = text => {
+            const token = crypto.randomBytes(32).toString('hex');
+            process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
+          };
+
+          const timeoutMinutes = Number(process.env.CHANGELOG_TOOL_TIMEOUT_MINUTES);
+          let output;
+          try {
+            // The output is captured, never echoed live, and the run is stopped after timeoutMinutes minutes.
+            output = execFileSync(
+              'dotnet',
+              ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
+              { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMinutes * 60 * 1000 },
+            );
+          } catch (error) {
+            printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
+            const reason = error.code === 'ETIMEDOUT' ? ` (timed out after ${timeoutMinutes} minutes)` : '';
+            core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
+            return;
+          }
+
+          const lines = output.replace(/\n+$/, '').split('\n');
+          const marker = lines.indexOf('Unreleased Content:');
+          if (marker === -1) {
+            printUntrusted(output);
+            core.setFailed("❌ Changelog tool output has no 'Unreleased Content:' line");
+            return;
+          }
+
+          core.setOutput('content', lines.slice(marker + 1).join('\n'));
