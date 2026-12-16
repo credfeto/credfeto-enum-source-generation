@@ -42,6 +42,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  attestations: read
   contents: write
   security-events: write
 
@@ -53,6 +54,7 @@ jobs:
       || vars.DEPLOY_ENVIRONMENT
       || 'ubuntu-latest'}}
 
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -100,6 +102,16 @@ jobs:
           aws-access-key-id: "${{secrets.AWS_DOCKER_CONTAINER_REGISTRY_ACCESS_KEY_ID}}"
           aws-secret-access-key: "${{secrets.AWS_DOCKER_CONTAINER_REGISTRY_SECRET_ACCESS_KEY}}"
           aws-region: "${{vars.AWS_REGION}}"
+
+      - name: "Verify build attestation"
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "${{inputs.DOCKER_APP_OWNER}}"
+          name: "${{inputs.DOCKER_APP_NAME}}"
+          registry: "${{inputs.DOCKER_CONTAINER_REGISTRY}}"
+          version: "${{inputs.BUILD_VERSION}}"
+          repository: "${{github.repository}}"
+          github-token: "${{github.token}}"
 
       - name: "Cloudformation Deploy"
         uses: ./.github/actions/cloudformation-deploy
