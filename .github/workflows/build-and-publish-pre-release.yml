@@ -211,7 +211,8 @@ jobs:
 
     # Only this publishing job is given write scopes, including the attestation scopes; the workflow level is read-only.
     # Fork pull request tokens stay read-only whatever is requested, and every attestation step is skipped when
-    # NO_PUBLISH is 'true'.
+    # NO_PUBLISH is 'true'. Attestation steps run only in public repositories; private repositories sign their pushed
+    # images with the organisation's cosign key instead.
     # Sort order: alphabetical, ascending, case-insensitive
     permissions:
       artifact-metadata: write
@@ -405,6 +406,9 @@ jobs:
           api-prefix: "${{vars.API_PREFIX}}"
           docker-username: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_USERNAME || ''}}"
           docker-access-token: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_ACCESS_TOKEN || ''}}"
+          docker-image-signing-key: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_IMAGE_SIGNING_KEY || ''}}"
+          docker-image-signing-key-password: "${{env.NO_PUBLISH != 'true' && secrets.DOCKER_IMAGE_SIGNING_KEY_PASSWORD || ''}}"
+          docker-image-signing-public-key: "${{env.NO_PUBLISH != 'true' && vars.DOCKER_IMAGE_SIGNING_PUBLIC_KEY || ''}}"
           dotnet-docker-platform: "${{vars.DOTNET_DOCKER_PLATFORM}}"
           dotnet-container-platform: "${{vars.DOTNET_CONTAINER_PLATFORM}}"
           sql-server: "${{vars.SQL_SERVER}}"
