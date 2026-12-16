@@ -1,0 +1,179 @@
+--- # Verify the build provenance attestation of the docker image about to be deployed, warning only
+# Maintain in repo: funfair-server-template
+name: "Verify build attestation"
+description: "Checks the GitHub build provenance attestation of the deployed image's ECR digest; any failure is a warning, never a failed deploy"
+inputs:
+  owner:
+    description: "docker app owner"
+    required: true
+  name:
+    description: "docker app name"
+    required: true
+  registry:
+    description: "AWS ECR registry host the image is deployed from"
+    required: true
+  version:
+    description: "Image tag being deployed"
+    required: true
+  repository:
+    description: "Repository (owner/name) whose build workflows attest the image"
+    required: true
+  github-token:
+    description: "GitHub token with attestations: read permission"
+    required: true
+outputs:
+  digest:
+    description: "The image digest the version tag resolved to, or empty when it could not be resolved"
+    value: "${{steps.verify.outputs.digest}}"
+  verified:
+    description: "'true' when a provenance attestation from either build workflow verified, otherwise 'false'"
+    value: "${{steps.verify.outputs.verified || 'false'}}"
+  reason:
+    description: "Why the attestation was not verified, or empty when it was"
+    value: "${{steps.verify.outputs.reason}}"
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+    # Warn only: an image built before attestations existed, or by a private repository (which signs with cosign
+    # instead), has no attestation, and that must not stop a deploy. continue-on-error backs up the script's own
+    # catch-all, so nothing this step does can fail the job.
+    - name: "Verify build provenance attestation"
+      id: verify
+      continue-on-error: true
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        IMAGE_OWNER: "${{inputs.owner}}"
+        IMAGE_NAME: "${{inputs.name}}"
+        IMAGE_REGISTRY: "${{inputs.registry}}"
+        IMAGE_VERSION: "${{inputs.version}}"
+        ATTESTING_REPOSITORY: "${{inputs.repository}}"
+        GH_TOKEN: "${{inputs.github-token}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+
+          // Either workflow publishes deployable images, so a provenance attestation signed by either one verifies.
+          // Sort order: alphabetical, ascending, case-insensitive
+          const signerWorkflows = [
+            '.github/workflows/build-and-publish-pre-release.yml',
+            '.github/workflows/build-and-publish-release.yml',
+          ];
+          const commandTimeoutMs = 120000;
+          const ecrRegistry = /^([0-9]{12})\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com(\.cn)?$/;
+
+          const singleLine = text => String(text).replace(/[\r\n]+/g, ' ').trim();
+
+          // The last line a failed command wrote is its own summary of what went wrong.
+          const failureReason = error => {
+            if (error.signal) {
+              return `was stopped by signal ${error.signal}`;
+            }
+
+            const lines = String(error.stderr ?? '').split('\n').map(line => line.trim()).filter(line => line !== '');
+            if (lines.length > 0) {
+              return singleLine(lines.at(-1));
+            }
+
+            return error.status != null ? `failed with exit code ${error.status}` : `could not be started (${error.code})`;
+          };
+
+          const run = (file, args, options = {}) =>
+            execFileSync(file, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: commandTimeoutMs, ...options });
+
+          const warn = async (reason, digest) => {
+            const subject = digest ? `image digest ${digest}` : 'the image';
+            const message = `⚠️ Build attestation not verified for ${subject}: ${singleLine(reason)}`;
+            core.warning(message);
+            core.setOutput('reason', singleLine(reason));
+            await core.summary.addHeading('Build attestation', 3).addRaw(message, true).write();
+          };
+
+          const owner = process.env.IMAGE_OWNER;
+          const name = process.env.IMAGE_NAME;
+          const registry = process.env.IMAGE_REGISTRY;
+          const version = process.env.IMAGE_VERSION;
+          const repository = process.env.ATTESTING_REPOSITORY;
+
+          const verify = async () => {
+            const registryMatch = ecrRegistry.exec(registry);
+            if (registryMatch === null) {
+              return warn(`registry '${registry}' is not an AWS ECR registry host`, null);
+            }
+
+            const [, registryId, region] = registryMatch;
+            let digest;
+            try {
+              digest = run('aws', [
+                'ecr', 'describe-images',
+                '--registry-id', registryId,
+                '--region', region,
+                '--repository-name', `${owner}/${name}`,
+                '--image-ids', `imageTag=${version}`,
+                '--query', 'imageDetails[0].imageDigest',
+                '--output', 'text',
+              ]).trim();
+            } catch (error) {
+              return warn(`resolving tag ${version} to a digest ${failureReason(error)}`, null);
+            }
+
+            if (!/^sha256:[0-9a-f]{64}$/.test(digest)) {
+              return warn(`tag ${version} did not resolve to an image digest`, null);
+            }
+
+            core.setOutput('digest', digest);
+
+            // gh reads the image from the registry, so it needs a registry login. A config of its own, removed
+            // afterwards, keeps the ECR password out of the runner's docker config, which a self-hosted runner keeps.
+            const dockerConfig = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'verify-attestation-'));
+            try {
+              let password;
+              try {
+                password = run('aws', ['ecr', 'get-login-password', '--region', region]).trim();
+              } catch (error) {
+                return warn(`logging in to the registry ${failureReason(error)}`, digest);
+              }
+
+              core.setSecret(password);
+              const auth = Buffer.from(`AWS:${password}`).toString('base64');
+              core.setSecret(auth);
+              fs.writeFileSync(path.join(dockerConfig, 'config.json'), JSON.stringify({ auths: { [registry]: { auth } } }), {
+                flag: 'wx',
+                mode: 0o600,
+              });
+
+              const image = `oci://${registry}/${owner}/${name}@${digest}`;
+              const reasons = [];
+              for (const workflow of signerWorkflows) {
+                try {
+                  run(
+                    'gh',
+                    ['attestation', 'verify', image, '--repo', repository, '--signer-workflow', `${repository}/${workflow}`],
+                    { env: { ...process.env, DOCKER_CONFIG: dockerConfig } },
+                  );
+                  const message = `✅ Build attestation verified for image digest ${digest} (signed by ${repository}/${workflow})`;
+                  core.info(message);
+                  core.setOutput('verified', 'true');
+                  await core.summary.addHeading('Build attestation', 3).addRaw(message, true).write();
+                  return;
+                } catch (error) {
+                  reasons.push(`${workflow}: ${failureReason(error)}`);
+                }
+              }
+
+              return warn(`no provenance attestation from either build workflow verified (${reasons.join('; ')})`, digest);
+            } finally {
+              fs.rmSync(dockerConfig, { recursive: true, force: true });
+            }
+          };
+
+          core.setOutput('verified', 'false');
+          try {
+            await verify();
+          } catch (error) {
+            await warn(`verification could not complete: ${error.message}`, null);
+          }
