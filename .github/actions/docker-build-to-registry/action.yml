@@ -28,16 +28,63 @@ inputs:
   container-platform:
     description: "Container platform"
     required: true
+  repo-visibility:
+    description: "Visibility of the repo (public or private); only a public repo attests the pushed image"
+    required: true
+  docker-image-signing-key:
+    description: "Cosign private key (PEM contents) that signs the pushed image in a private repo; empty pushes it unsigned"
+    required: false
+    default: ""
+  docker-image-signing-key-password:
+    description: "Password for docker-image-signing-key"
+    required: false
+    default: ""
+  docker-image-signing-public-key:
+    description: "Cosign public key (PEM contents) that verifies the signed image before it is tagged; required when docker-image-signing-key is set"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
+    # Composite actions do not enforce required inputs, and a missing or misspelt value would otherwise skip the
+    # attestation silently rather than fail the build.
+    - name: "Check repo-visibility is valid"
+      uses: ./.github/actions/check-repo-visibility-valid
+      with:
+        repo-visibility: "${{inputs.repo-visibility}}"
+
     - name: "Check Required Secrets: docker-container-registry"
       if: inputs.deploy == 'true'
       uses: ./.github/actions/check-required-secret
       with:
         secret-name: "docker-container-registry"
         secret-value: "${{inputs.docker-container-registry}}"
+
+    # The signed image is verified before it is tagged, so a missing public key fails the build here, before anything
+    # is pushed.
+    - name: "Check Required Secrets: docker-image-signing-public-key"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != ''
+      uses: ./.github/actions/check-required-secret
+      with:
+        secret-name: "docker-image-signing-public-key"
+        secret-value: "${{inputs.docker-image-signing-public-key}}"
+
+    # cosign needs the password to decrypt the private key, so a missing one fails the build here rather than at the
+    # sign step, after the image has already been pushed by digest.
+    - name: "Check Required Secrets: docker-image-signing-key-password"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != ''
+      uses: ./.github/actions/check-required-secret
+      with:
+        secret-name: "docker-image-signing-key-password"
+        secret-value: "${{inputs.docker-image-signing-key-password}}"
 
     - name: "Build and export docker container"
       id: build-test
@@ -60,32 +107,102 @@ runs:
         app-owner: "${{inputs.app-owner}}"
         app-name: "${{inputs.app-name}}"
 
-    - name: "Docker: Build with tags"
-      id: build-with-tags
+    # Pushed by digest only, so no version or stable/latest tag can point at the image until the attest or sign steps
+    # below have succeeded on that digest; the tag step at the end adds them.
+    - name: "Docker: Build and push by digest"
+      id: build-by-digest
       if: inputs.deploy == 'true'
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
         context: "${{inputs.container-source}}"
         platforms: "${{inputs.container-platform}}"
-        push: "${{inputs.deploy}}"
-        tags: |
-          ${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}:${{inputs.build-tag}}
-          ${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}:${{inputs.build-version}}
+        outputs: "type=image,name=${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}},\
+          push-by-digest=true,name-canonical=true,push=true"
         cache-from: "type=local,src=${{runner.temp}}/.buildx-cache"
         cache-to: "type=local,dest=${{runner.temp}}/.buildx-cache-new,mode=max"
         provenance: "mode=max"
         sbom: true
 
-    # Runs straight after the push, while the registry logins from docker-setup are still active, because
-    # push-to-registry writes the attestation next to the image. The digest is the pushed image index's.
-    - name: "Docker: Attest build provenance"
+    # Every later step addresses the image by this digest alone, and an empty one would leave nothing to attest, sign
+    # or tag.
+    - name: "Docker: Check pushed image digest"
       if: inputs.deploy == 'true'
+      uses: ./.github/actions/check-required-secret
+      with:
+        secret-name: "Pushed image digest"
+        secret-value: "${{steps.build-by-digest.outputs.digest}}"
+
+    # Runs while the registry logins from docker-setup are still active, because push-to-registry writes the attestation
+    # next to the image. The digest is the pushed image index's.
+    # Public repositories only: GitHub artifact attestations need a plan the organisation's private repositories do not
+    # have, so there the step fails the build. A private repository's image keeps the BuildKit provenance and SBOM above.
+    - name: "Docker: Attest build provenance"
+      if: inputs.deploy == 'true' && inputs.repo-visibility == 'public'
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-name: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
-        subject-digest: "${{steps.build-with-tags.outputs.digest}}"
+        subject-digest: "${{steps.build-by-digest.outputs.digest}}"
         push-to-registry: true
 
+    # Private repositories cannot use GitHub attestations, so they sign the pushed image with the organisation's cosign
+    # key instead, while the registry logins are still active because cosign writes the signature next to the image.
+    # --key (never keyless) and --tlog-upload=false keep the repository name, workflow and commit out of the public
+    # Sigstore logs. cosign v3 rejects --tlog-upload=false while its default public signing config is in use, so
+    # --use-signing-config=false is needed too.
+    - name: "Docker: Install cosign"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != ''
+      uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    - name: "Docker: Sign image"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != ''
+      shell: bash
+      run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE@$DIGEST"
+      env:
+        COSIGN_PRIVATE_KEY: "${{inputs.docker-image-signing-key}}"
+        COSIGN_PASSWORD: "${{inputs.docker-image-signing-key-password}}"
+        IMAGE: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
+        DIGEST: "${{steps.build-by-digest.outputs.digest}}"
+
+    # Proves the signature just written reads back with the organisation's public key before any tag points at the
+    # image. The signature was never sent to the transparency log, so the log check is skipped.
+    - name: "Docker: Verify image signature"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != ''
+      shell: bash
+      run: cosign verify --key env://COSIGN_PUBLIC_KEY --insecure-ignore-tlog=true "$IMAGE@$DIGEST"
+      env:
+        COSIGN_PUBLIC_KEY: "${{inputs.docker-image-signing-public-key}}"
+        IMAGE: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
+        DIGEST: "${{steps.build-by-digest.outputs.digest}}"
+
+    - name: "Docker: Image signing skipped"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key == ''
+      shell: bash
+      run: echo "::warning::⚠️ The image was pushed unsigned because DOCKER_IMAGE_SIGNING_KEY is not set"
+
+    # Points the tags at the digest already pushed and attested or signed, without rebuilding it. Runs only when every
+    # step above succeeded, so a tag never moves to an image that failed attestation or signing.
+    - name: "Docker: Tag image"
+      if: inputs.deploy == 'true'
+      shell: bash
+      run: docker buildx imagetools create --tag "$IMAGE:$BUILD_TAG" --tag "$IMAGE:$BUILD_VERSION" "$IMAGE@$DIGEST"
+      env:
+        IMAGE: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
+        BUILD_TAG: "${{inputs.build-tag}}"
+        BUILD_VERSION: "${{inputs.build-version}}"
+        DIGEST: "${{steps.build-by-digest.outputs.digest}}"
+
     - name: "Move docker build cache (deploy)"
-      if: steps.build-with-tags.outcome == 'success'
+      if: steps.build-by-digest.outcome == 'success'
       uses: ./.github/actions/move-docker-build-cache
