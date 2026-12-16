@@ -1,0 +1,1872 @@
+--- # Tests the check-attestation-steps-guarded action against fixture workflows and composite actions
+# Maintain in repo: funfair-server-template
+name: "Repo: Test check-attestation-steps-guarded action"
+on:
+  pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
+    branches:
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/check-attestation-steps-guarded/**"
+      - ".github/workflows/test-check-attestation-steps-guarded.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-check-attestation-steps-guarded:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      # The action inspects .github in the workspace root, so each fixture is written there
+      # and the action under test is checked out alongside it.
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          path: "template"
+          persist-credentials: false
+
+      - name: "Write fixtures"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            // The action and command references are built from parts so the repository's own scan does not see fixture steps.
+            const attest = 'actions/' + 'attest@v0';
+            const attestSbom = 'actions/' + 'attest-sbom@v0';
+            const attestProvenance = 'actions/' + 'attest-build-provenance@v0';
+            const attestMixedCase = 'Actions/' + 'Attest@v0';
+            const cosign = 'cosign' + ' sign';
+            const cosignBinary = 'cosign';
+            const npmPublish = 'npm' + ' publish';
+            const npmBinary = 'npm';
+            const pnpmBinary = 'pnpm';
+            const pnpmPublish = 'pnpm' + ' publish';
+            const yarnPublish = 'yarn npm' + ' publish';
+            const githubScript = 'actions/' + 'github-script@v0';
+            // Quoted exec arguments, built from parts because the scan reports a quoted subcommand beside a quoted binary.
+            const attestArgument = "'att" + "est'";
+            const publishArgument = "'pub" + "lish'";
+            const signArgument = "'si" + "gn'";
+            // Built from parts so the runner does not evaluate it as an expression in this script.
+            const expressionOpen = '$' + '{{';
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const workflow = steps => ['on: push', 'jobs:', '  build:', '    runs-on: ubuntu-latest', '    steps:', ...steps];
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const action = steps => ['name: "Fixture"', 'description: "Fixture"', 'runs:', '  using: composite', '  steps:', ...steps];
+
+            // Sort order: the order the fixture steps run in; each file's lines are in file line order
+            const fixtures = {
+              clean: {
+                '.github/workflows/clean.yml': workflow([
+                  '      - name: "Guarded by the repo-visibility step in a block condition"',
+                  '        if: |-',
+                  "          inputs.deploy == 'true' &&",
+                  "          steps.repo-visibility.outputs.value == 'public'",
+                  `        uses: ${attestSbom}`,
+                  '',
+                  '      - name: "Guarded beside a bracketed alternative"',
+                  '        if: |-',
+                  "          (inputs.feed == 'NUGET' || inputs.feed == 'SLEET') &&",
+                  "          steps.visibility.outputs.is-public == 'true'",
+                  `        uses: ${attest}`,
+                  '',
+                  '      - name: "Guarded inside a bracketed and chain"',
+                  "        if: inputs.deploy == 'true' && (inputs.publish == 'true' && steps.visibility.outputs.is-public == 'true')",
+                  `        uses: ${attest}`,
+                  '',
+                  '      - name: "Guarded inside an expression wrapper"',
+                  `        if: ${expressionOpen} steps.visibility.outputs.is-public == 'true' }}`,
+                  `        uses: ${attest}`,
+                  '',
+                  '      - name: "Guarded after a quoted hash in a block condition"',
+                  '        if: |-',
+                  "          contains(github.ref, ' #skip') &&",
+                  "          steps.visibility.outputs.is-public == 'true'",
+                  `        uses: ${attest}`,
+                  '',
+                  '      - name: "Guarded after a quoted hash in a double-quoted condition"',
+                  `        if: "contains(github.ref, ' #skip') && steps.visibility.outputs.is-public == 'true'"`,
+                  `        uses: ${attest}`,
+                  '',
+                  `      - uses: ${attestProvenance}`,
+                  '        with:',
+                  '          subject-path: dist',
+                  '        if: >-',
+                  "          steps.visibility.outputs.is-public == 'true'",
+                  `      # uses: ${attest}`,
+                  '',
+                  '      - name: "Guarded with the action reference on the line after uses"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        uses: >-',
+                  `          ${attest}`,
+                  '',
+                  '      - name: "Signed with a key and kept out of the transparency log"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          # ${cosign} --yes "$IMAGE"`,
+                  `          ${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          ${cosign} --yes \\`,
+                  '            --key env://COSIGN_PRIVATE_KEY \\',
+                  '            --use-signing-config=false \\',
+                  '            --tlog-upload=false "$IMAGE"',
+                  '          cosign verify --insecure-ignore-tlog=true "$IMAGE"',
+                  `          ./${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          ${cosignBinary} attest --yes --key cosign.key --use-signing-config=false --tlog-upload=false --predicate sbom.json "$IMAGE"`,
+                  `          ${cosignBinary} sign-blob --yes --key cosign.key --use-signing-config=false --tlog-upload=false --bundle out.bundle dist.zip`,
+                  `          ${cosignBinary} attest-blob --key k.key --use-signing-config=false --tlog-upload=false --predicate p.json --bundle b.json f.zip`,
+                  `          ${cosignBinary} verify-attestation --key cosign.pub --insecure-ignore-tlog=true "$IMAGE"`,
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false --issue-certificate=false "$IMAGE"`,
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false "$A" && \\`,
+                  `            ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false "$B"`,
+                  `          ${cosign} --yes --key cosign.key --annotations "a && b; c | d" --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false "$IMAGE" 2>&1 | tee sign.log`,
+                  `          ${cosign} --yes --key=env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          ${cosign} --yes --key 'k8s://signing/cosign' --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          ${cosign} --yes --key cosign.key --annotations "$(echo "a #b")" --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  '',
+                  '      - name: "Guarded provenance publish"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${npmPublish} \\`,
+                  '            --provenance',
+                  '',
+                  '      - name: "Publish without provenance"',
+                  '        shell: bash',
+                  `        run: ${npmPublish} --access public`,
+                  '',
+                  '      - name: "Publish without provenance chained to a command that names the option"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${npmPublish} --access public && echo skipped --provenance`,
+                  '',
+                  '      - name: "Folded run without a signing or publish command"',
+                  '        shell: bash',
+                  '        run: >-',
+                  `          ${cosignBinary} verify --key cosign.pub`,
+                  '          --insecure-ignore-tlog=true "$IMAGE"',
+                  '',
+                  '      - name: "Verify from a github-script exec call"',
+                  `        uses: ${githubScript}`,
+                  '        with:',
+                  '          script: |',
+                  "            await exec.exec('cosign', ['verify', '--key', 'cosign.pub', '--insecure-ignore-tlog=true', process.env.IMAGE]);",
+                ]),
+                // An empty workflow value and a false step value leave provenance off; the dash-line env: covers only its own step.
+                '.github/workflows/clean-provenance.yml': [
+                  'env:',
+                  '  NPM_CONFIG_PROVENANCE: ""',
+                  ...workflow([
+                    '      - name: "Guarded pnpm provenance publish"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    '        shell: bash',
+                    `        run: ${pnpmPublish} --provenance`,
+                    '',
+                    '      - name: "Guarded recursive pnpm provenance publish"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    '        shell: bash',
+                    `        run: ${pnpmBinary} -r publish --provenance`,
+                    '',
+                    '      - env:',
+                    '          NPM_CONFIG_PROVENANCE: "true"',
+                    '        name: "Guarded publish with provenance switched on in the step env"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    '        shell: bash',
+                    `        run: ${npmPublish} --access public`,
+                    '',
+                    `      - run: ${npmPublish} --access public`,
+                    '        env:',
+                    "          NPM_CONFIG_PROVENANCE: 'false' # switched off",
+                    '        shell: bash',
+                  ]),
+                ],
+                // A step anchored on its own dash line is still located, an alias of the attest reference in a guarded step
+                // passes, and an alias of a value that holds no attestation or publish passes in an unguarded step.
+                '.github/workflows/clean-alias.yml': workflow([
+                  '      - &guarded-anchored-step',
+                  '        name: "Guarded attest that anchors its action reference"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  `        uses: &guarded-attest-action ${attest}`,
+                  '        with:',
+                  '          subject-path: &fixture-subject dist',
+                  '',
+                  '      - name: "Guarded attest reusing the anchored action reference"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        uses: *guarded-attest-action',
+                  '        with:',
+                  '          subject-path: *fixture-subject',
+                  '',
+                  '      - name: "Unguarded step reusing a value with no attestation or publish"',
+                  '        shell: bash',
+                  '        run: ls',
+                  '        working-directory: *fixture-subject',
+                ]),
+                '.github/actions/group/nested/action.yml': action([
+                  '    - name: "Guarded by the repo-visibility input"',
+                  "      if: inputs.deploy == 'true' && inputs.repo-visibility == 'public'",
+                  `      uses: ${attest}`,
+                  '      with:',
+                  '        subject-path: dist',
+                  '',
+                  '    - name: "Nested attest with mixed case owner"',
+                  "      if: inputs.repo-visibility == 'public'",
+                  `      uses: "${attestMixedCase}"`,
+                ]),
+              },
+              'attest-no-if': {
+                '.github/workflows/attest-no-if.yml': workflow([
+                  '      - name: "Attest without a condition"',
+                  `        uses: ${attest}`,
+                  '        with:',
+                  '          subject-path: dist',
+                ]),
+              },
+              'attest-unrelated-if': {
+                '.github/workflows/attest-unrelated-if.yml': workflow([
+                  '      - name: "Attest with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'attest-private-if': {
+                '.github/workflows/attest-private-if.yml': workflow([
+                  '      - name: "Attest for private repositories"',
+                  '        if: |-',
+                  "          inputs.deploy == 'true' &&",
+                  "          inputs.repo-visibility == 'private'",
+                  `        uses: ${attestSbom}`,
+                ]),
+              },
+              'guard-in-next-step': {
+                '.github/workflows/guard-in-next-step.yml': workflow([
+                  `      - uses: ${attestProvenance}`,
+                  '        with:',
+                  '          subject-path: dist',
+                  '      - name: "Next step has the guard"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        shell: bash',
+                  '        run: echo guarded',
+                ]),
+              },
+              'commented-guard': {
+                '.github/workflows/commented-guard.yml': workflow([
+                  '      - name: "Guard only in a trailing comment"',
+                  "        if: inputs.deploy == 'true' # && steps.visibility.outputs.is-public == 'true'",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'guard-or': {
+                '.github/workflows/guard-or.yml': workflow([
+                  '      - name: "Guard as one side of a top-level or"',
+                  "        if: inputs.deploy == 'true' || steps.visibility.outputs.is-public == 'true'",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'guard-negated': {
+                '.github/workflows/guard-negated.yml': workflow([
+                  '      - name: "Negated guard"',
+                  "        if: inputs.deploy == 'true' && !(steps.visibility.outputs.is-public == 'true')",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'guard-mixed-expression': {
+                '.github/workflows/guard-mixed-expression.yml': workflow([
+                  '      - name: "Guard beside an expression wrapper that covers only part of the condition"',
+                  `        if: ${expressionOpen} inputs.deploy == 'true' }} && steps.visibility.outputs.is-public == 'true'`,
+                  `        uses: ${attest}`,
+                ]),
+              },
+              // An is-public that is not a step output is set by the caller or the job, even in a composite action.
+              'attest-guard-input-is-public': {
+                '.github/actions/guard-input-is-public/action.yml': action([
+                  '    - name: "Attest limited by an is-public input"',
+                  "      if: inputs.is-public == 'true'",
+                  `      uses: ${attest}`,
+                ]),
+              },
+              'attest-guard-env-is-public': {
+                '.github/actions/guard-env-is-public/action.yml': action([
+                  '    - name: "Attest limited by an is-public env value"',
+                  "      if: env.is-public == 'true'",
+                  `      uses: ${attest}`,
+                ]),
+              },
+              // A composite action may use its repo-visibility input, but a workflow's inputs are set by its caller.
+              'attest-guard-workflow-input-visibility': {
+                '.github/workflows/attest-guard-workflow-input-visibility.yml': workflow([
+                  '      - name: "Attest limited by a workflow repo-visibility input"',
+                  "        if: inputs.repo-visibility == 'public'",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'cosign-logged': {
+                '.github/workflows/cosign-logged.yml': workflow([
+                  '      - name: "Signed with a key but logged"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-keyless': {
+                '.github/workflows/cosign-keyless.yml': workflow([
+                  '      - name: "Keyless signature kept out of the log"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes \\`,
+                  '            --use-signing-config=false --tlog-upload=false "$IMAGE"',
+                ]),
+              },
+              'cosign-key-empty': {
+                '.github/workflows/cosign-key-empty.yml': workflow([
+                  '      - name: "Signature whose key is an empty string, so it is keyless"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key "" --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-key-variable': {
+                '.github/workflows/cosign-key-variable.yml': workflow([
+                  '      - name: "Signature whose key is a variable, so it is keyless when the variable is empty"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key "$KEY" --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-commented-option': {
+                '.github/workflows/cosign-commented-option.yml': workflow([
+                  '      - name: "Transparency log option only in a comment"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false "$IMAGE" # --tlog-upload=false`,
+                ]),
+              },
+              'cosign-default-signing-config': {
+                '.github/workflows/cosign-default-signing-config.yml': workflow([
+                  '      - name: "Signed with a key and the default public signing config"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key env://COSIGN_PRIVATE_KEY --tlog-upload=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-path-prefixed': {
+                '.github/workflows/cosign-path-prefixed.yml': workflow([
+                  '      - name: "Path-prefixed binary, signed with a key but logged"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ./${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-quoted-path': {
+                '.github/workflows/cosign-quoted-path.yml': workflow([
+                  '      - name: "Quoted path to the binary, keyless signature kept out of the log"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-continued-subcommand': {
+                '.github/workflows/cosign-continued-subcommand.yml': workflow([
+                  '      - name: "Subcommand on a continuation line, default public signing config"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} \\`,
+                  '            sign --yes --key env://COSIGN_PRIVATE_KEY \\',
+                  '            --tlog-upload=false "$IMAGE"',
+                ]),
+              },
+              'cosign-global-options': {
+                '.github/workflows/cosign-global-options.yml': workflow([
+                  '      - name: "Global options before the subcommand, signed with a key but logged"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} --verbose --timeout 5m sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-attest': {
+                '.github/workflows/cosign-attest.yml': workflow([
+                  '      - name: "Attestation signed with a key but logged"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} attest --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --predicate sbom.json "$IMAGE"`,
+                ]),
+              },
+              'cosign-sign-blob': {
+                '.github/workflows/cosign-sign-blob.yml': workflow([
+                  '      - name: "Keyless blob signature kept out of the log"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} sign-blob --yes --use-signing-config=false --tlog-upload=false --bundle out.bundle dist.zip`,
+                ]),
+              },
+              'cosign-attest-blob': {
+                '.github/workflows/cosign-attest-blob.yml': workflow([
+                  '      - name: "Blob attestation signed with a key and the default public signing config"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} attest-blob --yes --key cosign.key --tlog-upload=false --predicate sbom.json --bundle out.bundle dist.zip`,
+                ]),
+              },
+              'cosign-issue-certificate': {
+                '.github/workflows/cosign-issue-certificate.yml': workflow([
+                  '      - name: "Blob signature kept out of the log but requesting a Fulcio certificate"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} sign-blob --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --issue-certificate=true --bundle out.bundle dist.zip',
+                ]),
+              },
+              'cosign-signing-config': {
+                '.github/workflows/cosign-signing-config.yml': workflow([
+                  '      - name: "Attestation kept out of the log but loading a custom signing config"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} attest --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --signing-config signing-config.json --predicate sbom.json "$IMAGE"',
+                ]),
+              },
+              'cosign-timestamp-server': {
+                '.github/workflows/cosign-timestamp-server.yml': workflow([
+                  '      - name: "Signature kept out of the log but sent to a timestamp authority"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --timestamp-server-url=https://timestamp.example/api/v1/timestamp "$IMAGE"',
+                ]),
+              },
+              'cosign-tlog-upload-reenabled': {
+                '.github/workflows/cosign-tlog-upload-reenabled.yml': workflow([
+                  '      - name: "Signature whose transparency log upload is switched back on by a later value"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              'cosign-signing-config-reenabled': {
+                '.github/workflows/cosign-signing-config-reenabled.yml': workflow([
+                  '      - name: "Signature whose default public signing config is switched back on by a later bare flag"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --use-signing-config "$IMAGE"',
+                ]),
+              },
+              'cosign-quoted-hash': {
+                '.github/workflows/cosign-quoted-hash.yml': workflow([
+                  '      - name: "Signature whose log upload is switched back on after a quoted hash"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --annotations "note= #1" --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              'cosign-quoted-hash-continued': {
+                '.github/workflows/cosign-quoted-hash-continued.yml': workflow([
+                  '      - name: "Signature whose log upload is switched back on after a quoted hash on a continuation line"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false --annotations "note= \\`,
+                  '            #1" --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              'cosign-folded-reenabled': {
+                '.github/workflows/cosign-folded-reenabled.yml': workflow([
+                  '      - name: "Folded signature whose log upload is switched back on by its next line"',
+                  '        shell: bash',
+                  '        run: >-',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false`,
+                  '          --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              'cosign-plain-multiline': {
+                '.github/workflows/cosign-plain-multiline.yml': workflow([
+                  '      - name: "Plain multi-line signature whose log upload is switched back on by its next line"',
+                  '        shell: bash',
+                  `        run: ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false`,
+                  '          --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              'cosign-chained-keyless': {
+                '.github/workflows/cosign-chained-keyless.yml': workflow([
+                  '      - name: "Keyless signature chained after a compliant one on the same line"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --key cosign.key --use-signing-config=false --tlog-upload=false "$A" && ${cosign} --yes "$B"`,
+                ]),
+              },
+              'cosign-chained-logged': {
+                '.github/workflows/cosign-chained-logged.yml': workflow([
+                  '      - name: "Logged signature with a key chained after a compliant one on the same line"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false "$A"; ${cosign} --yes --key cosign.key "$B"`,
+                ]),
+              },
+              'cosign-redirect-reenabled': {
+                '.github/workflows/cosign-redirect-reenabled.yml': workflow([
+                  '      - name: "Signature whose log upload is switched back on after a redirection"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false 2>&1 --tlog-upload=true "$IMAGE"`,
+                ]),
+              },
+              'cosign-nested-substitution': {
+                '.github/workflows/cosign-nested-substitution.yml': workflow([
+                  '      - name: "Keyless signature nested in a substitution inside a compliant one"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false "$(${cosign} --yes "$B")"`,
+                ]),
+              },
+              'cosign-substitution-hash': {
+                '.github/workflows/cosign-substitution-hash.yml': workflow([
+                  '      - name: "Signature whose log upload is switched back on after a hash quoted inside a substitution"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --key cosign.key --use-signing-config=false --tlog-upload=false --annotations "$(echo "a #b")" --tlog-upload=true img`,
+                ]),
+              },
+              'cosign-backtick-hash': {
+                '.github/workflows/cosign-backtick-hash.yml': workflow([
+                  '      - name: "Signature whose log upload is switched back on after a hash quoted inside backticks"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --tlog-upload=false \\`,
+                  '            --annotations "`echo "a #b"`" --tlog-upload=true "$IMAGE"',
+                ]),
+              },
+              // $'...' takes a backslash-escaped quote, which the check does not read, so the rest looks quoted to it.
+              'cosign-unclosed-quote': {
+                '.github/workflows/cosign-unclosed-quote.yml': workflow([
+                  '      - name: "Signature whose transparency log option is only in a comment the check reads as quoted"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosign} --yes --key cosign.key --use-signing-config=false --annotations $'it\\'s' "$IMAGE" # --tlog-upload=false`,
+                ]),
+              },
+              'cosign-github-script': {
+                '.github/workflows/cosign-github-script.yml': workflow([
+                  '      - name: "Keyless signature from a github-script exec call"',
+                  `        uses: ${githubScript}`,
+                  '        with:',
+                  '          script: |',
+                  `            await exec.exec('cosign', [${signArgument}, '--yes', process.env.IMAGE]);`,
+                ]),
+              },
+              // The options would pass if this were a run: command, so only the quoted strings can fail it.
+              'cosign-github-script-path': {
+                '.github/workflows/cosign-github-script-path.yml': workflow([
+                  '      - name: "Attestation from a github-script exec call with a path to the binary"',
+                  `        uses: ${githubScript}`,
+                  '        with:',
+                  '          script: |',
+                  '            const { stdout } = await exec.getExecOutput(',
+                  "              '/usr/local/bin/cosign',",
+                  `              [${attestArgument}, '--yes', '--key', 'cosign.key', '--use-signing-config=false', '--tlog-upload=false', process.env.IMAGE],`,
+                  '            );',
+                  '            core.info(stdout);',
+                ]),
+              },
+              'npm-provenance-unguarded': {
+                '.github/workflows/npm-provenance-unguarded.yml': workflow([
+                  '      - name: "Provenance publish with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${npmPublish} --provenance --access public`,
+                ]),
+              },
+              'npm-continued-subcommand': {
+                '.github/workflows/npm-continued-subcommand.yml': workflow([
+                  '      - name: "Provenance publish whose subcommand is on a continuation line"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${npmBinary} \\`,
+                  '            publish --provenance --access public',
+                ]),
+              },
+              'npm-continued-option': {
+                '.github/workflows/npm-continued-option.yml': workflow([
+                  '      - name: "Provenance option on a continuation line"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${npmPublish} \\`,
+                  '            --provenance --access public',
+                ]),
+              },
+              'npm-folded-provenance': {
+                '.github/workflows/npm-folded-provenance.yml': workflow([
+                  '      - name: "Provenance option on the next line of a folded run"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  '        run: >-',
+                  `          ${npmPublish}`,
+                  '          --provenance --access public',
+                ]),
+              },
+              'pnpm-provenance': {
+                '.github/workflows/pnpm-provenance.yml': workflow([
+                  '      - name: "pnpm provenance publish with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${pnpmPublish} --provenance --access public`,
+                ]),
+              },
+              'yarn-provenance': {
+                '.github/workflows/yarn-provenance.yml': workflow([
+                  '      - name: "yarn provenance publish with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${yarnPublish} --provenance --access public`,
+                ]),
+              },
+              'pnpm-recursive-provenance': {
+                '.github/workflows/pnpm-recursive-provenance.yml': workflow([
+                  '      - name: "Recursive pnpm provenance publish with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${pnpmBinary} -r publish --provenance --access public`,
+                ]),
+              },
+              'npm-workspace-provenance': {
+                '.github/workflows/npm-workspace-provenance.yml': workflow([
+                  '      - name: "Workspace npm provenance publish with an unrelated condition"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${npmBinary} --workspace pkg publish --provenance --access public`,
+                ]),
+              },
+              'npm-provenance-env': {
+                '.github/workflows/npm-provenance-env.yml': workflow([
+                  `      - run: ${npmPublish} --access public`,
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  '        env:',
+                  '          NPM_CONFIG_PROVENANCE: "true"',
+                ]),
+              },
+              'npm-provenance-job-env': {
+                '.github/workflows/npm-provenance-job-env.yml': workflow([
+                  '      - name: "Publish with provenance switched on in the job env"',
+                  "        if: inputs.deploy == 'true'",
+                  '        shell: bash',
+                  `        run: ${npmPublish} --access public`,
+                  '    env:',
+                  '      npm_config_provenance: true',
+                ]),
+              },
+              'npm-provenance-workflow-env': {
+                '.github/workflows/npm-provenance-workflow-env.yml': [
+                  'env: { CI: true, NPM_CONFIG_PROVENANCE: "true" }',
+                  ...workflow([
+                    '      - name: "Publish with provenance switched on in the workflow env"',
+                    "        if: inputs.deploy == 'true'",
+                    '        shell: bash',
+                    `        run: ${npmPublish} --access public`,
+                  ]),
+                ],
+              },
+              'npm-github-script': {
+                '.github/workflows/npm-github-script.yml': workflow([
+                  '      - name: "Provenance publish from a github-script exec call"',
+                  "        if: inputs.deploy == 'true'",
+                  `        uses: ${githubScript}`,
+                  '        with:',
+                  '          script: |',
+                  `            await exec.exec('npm', [${publishArgument}, '--provenance', '--access', 'public']);`,
+                ]),
+              },
+              'nested-action': {
+                '.github/actions/group/nested/action.yml': action([
+                  '    - name: "Nested attest without a condition"',
+                  `      uses: "${attestMixedCase}"`,
+                ]),
+              },
+              'attest-lone-dash': {
+                '.github/workflows/attest-lone-dash.yml': workflow([
+                  '      -',
+                  '        name: "Attest whose step starts with a dash on its own line"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'attest-yaml-workflow': {
+                '.github/workflows/attest-yaml-workflow.yaml': workflow([
+                  '      - name: "Attest without a condition in a .yaml workflow"',
+                  `        uses: ${attest}`,
+                ]),
+              },
+              'attest-yaml-action': {
+                '.github/actions/yaml-action/action.yaml': action([
+                  '    - name: "Attest without a condition in an action.yaml composite action"',
+                  `      uses: ${attest}`,
+                ]),
+              },
+              // Guarded, but a flow mapping's if: cannot be read reliably, so the step is still reported.
+              'attest-flow-style': {
+                '.github/workflows/attest-flow-style.yml': workflow([
+                  `      - { name: "Attest in a flow mapping", if: "steps.visibility.outputs.is-public == 'true'", uses: ${attest} }`,
+                ]),
+              },
+              'attest-uses-next-line': {
+                '.github/workflows/attest-uses-next-line.yml': workflow([
+                  '      - name: "Attest without a condition with the action reference on the line after uses"',
+                  '        uses:',
+                  `          ${attest}`,
+                ]),
+              },
+              'attest-alias-uses': {
+                '.github/workflows/attest-alias-uses.yml': workflow([
+                  '      - name: "Guarded attest that anchors its action reference"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  `        uses: &attest-action ${attest}`,
+                  '',
+                  '      - name: "Attest without a condition reusing the anchored action reference"',
+                  '        uses: *attest-action',
+                ]),
+              },
+              // The reused step is guarded, but an alias of a whole step cannot be read where it is used, so it is reported.
+              'attest-alias-step': {
+                '.github/workflows/attest-alias-step.yml': [
+                  ...workflow([
+                    '      - &guarded-attest-step',
+                    '        name: "Guarded attest step anchored for reuse"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    `        uses: ${attest}`,
+                  ]),
+                  '  other:',
+                  '    runs-on: ubuntu-latest',
+                  '    steps:',
+                  '      - *guarded-attest-step',
+                ],
+              },
+              // The reused step holds only an alias of the attest reference, so it is followed through that alias.
+              'attest-alias-nested': {
+                '.github/workflows/attest-alias-nested.yml': [
+                  ...workflow([
+                    '      - name: "Guarded attest that anchors its action reference"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    `        uses: &nested-attest-action ${attest}`,
+                    '',
+                    '      - &guarded-alias-step',
+                    '        name: "Guarded attest step reusing the anchored action reference"',
+                    "        if: steps.visibility.outputs.is-public == 'true'",
+                    '        uses: *nested-attest-action',
+                  ]),
+                  '  other:',
+                  '    runs-on: ubuntu-latest',
+                  '    steps:',
+                  '      - *guarded-alias-step',
+                ],
+              },
+              // Guarded, but the step starts with a dash on its own line, so its guard cannot be checked.
+              'attest-alias-unlocated': {
+                '.github/workflows/attest-alias-unlocated.yml': workflow([
+                  '      - name: "Guarded attest that anchors its action reference"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  `        uses: &lone-dash-attest-action ${attest}`,
+                  '',
+                  '      -',
+                  '        name: "Guarded attest on a lone dash reusing the anchored action reference"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        uses: *lone-dash-attest-action',
+                ]),
+              },
+              'npm-publish-alias': {
+                '.github/workflows/npm-publish-alias.yml': workflow([
+                  '      - name: "Guarded provenance publish anchored for reuse"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        shell: bash',
+                  '        run: &provenance-publish |',
+                  `          ${npmBinary} \\`,
+                  '            publish --provenance',
+                  '',
+                  '      - name: "Provenance publish without a condition reusing the anchored command"',
+                  '        shell: bash',
+                  '        run: *provenance-publish',
+                ]),
+              },
+              'npm-provenance-env-alias': {
+                '.github/workflows/npm-provenance-env-alias.yml': workflow([
+                  '      - name: "Guarded publish with provenance switched on in an anchored env"',
+                  "        if: steps.visibility.outputs.is-public == 'true'",
+                  '        env: &provenance-env',
+                  '          NPM_CONFIG_PROVENANCE: "true"',
+                  '        shell: bash',
+                  `        run: ${npmPublish} --access public`,
+                  '',
+                  '      - name: "Publish without a condition reusing the anchored provenance env"',
+                  '        env: *provenance-env',
+                  '        shell: bash',
+                  `        run: ${npmPublish} --access public`,
+                ]),
+              },
+            };
+
+            // Each fixture gets its own folder; a later step copies one at a time into the workspace root.
+            const fixturesRoot = path.join(process.env.RUNNER_TEMP, 'attestation-guard-fixtures');
+            for (const [name, files] of Object.entries(fixtures)) {
+              for (const [file, lines] of Object.entries(files)) {
+                const target = path.join(fixturesRoot, name, file);
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                fs.writeFileSync(target, `${lines.join('\n')}\n`);
+              }
+            }
+
+      - name: "Use clean fixture"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "clean"
+        with:
+          script: &use-fixture |
+            const fs = require('fs');
+            const path = require('path');
+
+            const target = path.join(process.env.GITHUB_WORKSPACE, '.github');
+            fs.rmSync(target, { recursive: true, force: true });
+            fs.cpSync(path.join(process.env.RUNNER_TEMP, 'attestation-guard-fixtures', process.env.FIXTURE, '.github'), target, { recursive: true });
+
+      - name: "Clean fixture: every attestation and signing step is guarded"
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest with no condition"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-no-if"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest with no condition"
+        id: attest-no-if
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest with an unrelated condition"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-unrelated-if"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest with an unrelated condition"
+        id: attest-unrelated-if
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest for private repositories"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-private-if"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest for private repositories"
+        id: attest-private-if
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard only in the next step"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "guard-in-next-step"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard only in the next step"
+        id: guard-in-next-step
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard only in a trailing comment"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "commented-guard"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard only in a trailing comment"
+        id: commented-guard
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard as one side of a top-level or"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "guard-or"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard as one side of a top-level or"
+        id: guard-or
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: negated guard"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "guard-negated"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: negated guard"
+        id: guard-negated
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard beside a partial expression wrapper"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "guard-mixed-expression"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard beside a partial expression wrapper"
+        id: guard-mixed-expression
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard is an is-public input"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-guard-input-is-public"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard is an is-public input"
+        id: attest-guard-input-is-public
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard is an is-public env value"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-guard-env-is-public"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard is an is-public env value"
+        id: attest-guard-env-is-public
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: guard is a workflow repo-visibility input"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-guard-workflow-input-visibility"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: guard is a workflow repo-visibility input"
+        id: attest-guard-workflow-input-visibility
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: signature uploaded to the transparency log"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-logged"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: signature uploaded to the transparency log"
+        id: cosign-logged
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: keyless signature"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-keyless"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: keyless signature"
+        id: cosign-keyless
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign signature with an empty key"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-key-empty"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign signature with an empty key"
+        id: cosign-key-empty
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign signature with a variable key"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-key-variable"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign signature with a variable key"
+        id: cosign-key-variable
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: transparency log option only in a comment"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-commented-option"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: transparency log option only in a comment"
+        id: cosign-commented-option
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: default public signing config"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-default-signing-config"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: default public signing config"
+        id: cosign-default-signing-config
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: path-prefixed cosign binary"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-path-prefixed"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: path-prefixed cosign binary"
+        id: cosign-path-prefixed
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: quoted path to the cosign binary"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-quoted-path"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: quoted path to the cosign binary"
+        id: cosign-quoted-path
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign subcommand on a continuation line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-continued-subcommand"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign subcommand on a continuation line"
+        id: cosign-continued-subcommand
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign global options before the subcommand"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-global-options"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign global options before the subcommand"
+        id: cosign-global-options
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign attestation uploaded to the transparency log"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-attest"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign attestation uploaded to the transparency log"
+        id: cosign-attest
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: keyless cosign blob signature"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-sign-blob"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: keyless cosign blob signature"
+        id: cosign-sign-blob
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign blob attestation using the default public signing config"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-attest-blob"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign blob attestation using the default public signing config"
+        id: cosign-attest-blob
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign blob signature requesting a Fulcio certificate"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-issue-certificate"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign blob signature requesting a Fulcio certificate"
+        id: cosign-issue-certificate
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign attestation loading a custom signing config"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-signing-config"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign attestation loading a custom signing config"
+        id: cosign-signing-config
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign signature sent to a timestamp authority"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-timestamp-server"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign signature sent to a timestamp authority"
+        id: cosign-timestamp-server
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign transparency log upload switched back on"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-tlog-upload-reenabled"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign transparency log upload switched back on"
+        id: cosign-tlog-upload-reenabled
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign default public signing config switched back on"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-signing-config-reenabled"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign default public signing config switched back on"
+        id: cosign-signing-config-reenabled
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on after a quoted hash"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-quoted-hash"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on after a quoted hash"
+        id: cosign-quoted-hash
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on after a quoted hash on a continuation line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-quoted-hash-continued"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on after a quoted hash on a continuation line"
+        id: cosign-quoted-hash-continued
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on by the next line of a folded run"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-folded-reenabled"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on by the next line of a folded run"
+        id: cosign-folded-reenabled
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on by the next line of a plain multi-line run"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-plain-multiline"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on by the next line of a plain multi-line run"
+        id: cosign-plain-multiline
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: keyless cosign signature chained after a compliant one"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-chained-keyless"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: keyless cosign signature chained after a compliant one"
+        id: cosign-chained-keyless
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: logged cosign signature chained after a compliant one"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-chained-logged"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: logged cosign signature chained after a compliant one"
+        id: cosign-chained-logged
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on after a redirection"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-redirect-reenabled"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on after a redirection"
+        id: cosign-redirect-reenabled
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: keyless cosign signature nested in a substitution"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-nested-substitution"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: keyless cosign signature nested in a substitution"
+        id: cosign-nested-substitution
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on after a hash quoted inside a substitution"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-substitution-hash"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on after a hash quoted inside a substitution"
+        id: cosign-substitution-hash
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign log upload switched back on after a hash quoted inside backticks"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-backtick-hash"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign log upload switched back on after a hash quoted inside backticks"
+        id: cosign-backtick-hash
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign transparency log option only in a comment read as quoted"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-unclosed-quote"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign transparency log option only in a comment read as quoted"
+        id: cosign-unclosed-quote
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign signature from a github-script exec call"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-github-script"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign signature from a github-script exec call"
+        id: cosign-github-script
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign attestation from a github-script exec call with a path to the binary"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-github-script-path"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign attestation from a github-script exec call with a path to the binary"
+        id: cosign-github-script-path
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: unguarded npm provenance publish"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-provenance-unguarded"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: unguarded npm provenance publish"
+        id: npm-provenance-unguarded
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: npm subcommand on a continuation line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-continued-subcommand"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: npm subcommand on a continuation line"
+        id: npm-continued-subcommand
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: npm provenance option on a continuation line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-continued-option"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: npm provenance option on a continuation line"
+        id: npm-continued-option
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: npm provenance option on the next line of a folded run"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-folded-provenance"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: npm provenance option on the next line of a folded run"
+        id: npm-folded-provenance
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: unguarded pnpm provenance publish"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "pnpm-provenance"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: unguarded pnpm provenance publish"
+        id: pnpm-provenance
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: unguarded yarn provenance publish"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "yarn-provenance"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: unguarded yarn provenance publish"
+        id: yarn-provenance
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: recursive pnpm provenance publish"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "pnpm-recursive-provenance"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: recursive pnpm provenance publish"
+        id: pnpm-recursive-provenance
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: npm workspace provenance publish"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-workspace-provenance"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: npm workspace provenance publish"
+        id: npm-workspace-provenance
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: provenance switched on in the step env"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-provenance-env"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: provenance switched on in the step env"
+        id: npm-provenance-env
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: provenance switched on in the job env"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-provenance-job-env"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: provenance switched on in the job env"
+        id: npm-provenance-job-env
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: provenance switched on in the workflow env"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-provenance-workflow-env"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: provenance switched on in the workflow env"
+        id: npm-provenance-workflow-env
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: publish through npm from a github-script exec call"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-github-script"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: publish through npm from a github-script exec call"
+        id: npm-github-script
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: nested composite action attest without condition"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "nested-action"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: nested composite action attest without condition"
+        id: nested-action
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest step starting with a dash on its own line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-lone-dash"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest step starting with a dash on its own line"
+        id: attest-lone-dash
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest without condition in a .yaml workflow"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-yaml-workflow"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest without condition in a .yaml workflow"
+        id: attest-yaml-workflow
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest without condition in an action.yaml composite action"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-yaml-action"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest without condition in an action.yaml composite action"
+        id: attest-yaml-action
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest step written as a flow mapping"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-flow-style"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest step written as a flow mapping"
+        id: attest-flow-style
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest without condition with the action reference on the line after uses"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-uses-next-line"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest without condition with the action reference on the line after uses"
+        id: attest-uses-next-line
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest without condition reusing an aliased action reference"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-alias-uses"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest without condition reusing an aliased action reference"
+        id: attest-alias-uses
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest step reused through an alias"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-alias-step"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest step reused through an alias"
+        id: attest-alias-step
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: attest step reused through an alias of an aliased action reference"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-alias-nested"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: attest step reused through an alias of an aliased action reference"
+        id: attest-alias-nested
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: aliased action reference in a step that cannot be located"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "attest-alias-unlocated"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: aliased action reference in a step that cannot be located"
+        id: attest-alias-unlocated
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: provenance publish reused through an alias"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-publish-alias"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: provenance publish reused through an alias"
+        id: npm-publish-alias
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: provenance env reused through an alias"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "npm-provenance-env-alias"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: provenance env reused through an alias"
+        id: npm-provenance-env-alias
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Assert offending steps were detected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ATTEST_NO_IF_OUTCOME: "${{steps.attest-no-if.outcome}}"
+          ATTEST_UNRELATED_IF_OUTCOME: "${{steps.attest-unrelated-if.outcome}}"
+          ATTEST_PRIVATE_IF_OUTCOME: "${{steps.attest-private-if.outcome}}"
+          GUARD_IN_NEXT_STEP_OUTCOME: "${{steps.guard-in-next-step.outcome}}"
+          COMMENTED_GUARD_OUTCOME: "${{steps.commented-guard.outcome}}"
+          GUARD_OR_OUTCOME: "${{steps.guard-or.outcome}}"
+          GUARD_NEGATED_OUTCOME: "${{steps.guard-negated.outcome}}"
+          GUARD_MIXED_EXPRESSION_OUTCOME: "${{steps.guard-mixed-expression.outcome}}"
+          ATTEST_GUARD_INPUT_IS_PUBLIC_OUTCOME: "${{steps.attest-guard-input-is-public.outcome}}"
+          ATTEST_GUARD_ENV_IS_PUBLIC_OUTCOME: "${{steps.attest-guard-env-is-public.outcome}}"
+          ATTEST_GUARD_WORKFLOW_INPUT_VISIBILITY_OUTCOME: "${{steps.attest-guard-workflow-input-visibility.outcome}}"
+          COSIGN_LOGGED_OUTCOME: "${{steps.cosign-logged.outcome}}"
+          COSIGN_KEYLESS_OUTCOME: "${{steps.cosign-keyless.outcome}}"
+          COSIGN_KEY_EMPTY_OUTCOME: "${{steps.cosign-key-empty.outcome}}"
+          COSIGN_KEY_VARIABLE_OUTCOME: "${{steps.cosign-key-variable.outcome}}"
+          COSIGN_COMMENTED_OPTION_OUTCOME: "${{steps.cosign-commented-option.outcome}}"
+          COSIGN_DEFAULT_SIGNING_CONFIG_OUTCOME: "${{steps.cosign-default-signing-config.outcome}}"
+          COSIGN_PATH_PREFIXED_OUTCOME: "${{steps.cosign-path-prefixed.outcome}}"
+          COSIGN_QUOTED_PATH_OUTCOME: "${{steps.cosign-quoted-path.outcome}}"
+          COSIGN_CONTINUED_SUBCOMMAND_OUTCOME: "${{steps.cosign-continued-subcommand.outcome}}"
+          COSIGN_GLOBAL_OPTIONS_OUTCOME: "${{steps.cosign-global-options.outcome}}"
+          COSIGN_ATTEST_OUTCOME: "${{steps.cosign-attest.outcome}}"
+          COSIGN_SIGN_BLOB_OUTCOME: "${{steps.cosign-sign-blob.outcome}}"
+          COSIGN_ATTEST_BLOB_OUTCOME: "${{steps.cosign-attest-blob.outcome}}"
+          COSIGN_ISSUE_CERTIFICATE_OUTCOME: "${{steps.cosign-issue-certificate.outcome}}"
+          COSIGN_SIGNING_CONFIG_OUTCOME: "${{steps.cosign-signing-config.outcome}}"
+          COSIGN_TIMESTAMP_SERVER_OUTCOME: "${{steps.cosign-timestamp-server.outcome}}"
+          COSIGN_TLOG_UPLOAD_REENABLED_OUTCOME: "${{steps.cosign-tlog-upload-reenabled.outcome}}"
+          COSIGN_SIGNING_CONFIG_REENABLED_OUTCOME: "${{steps.cosign-signing-config-reenabled.outcome}}"
+          COSIGN_QUOTED_HASH_OUTCOME: "${{steps.cosign-quoted-hash.outcome}}"
+          COSIGN_QUOTED_HASH_CONTINUED_OUTCOME: "${{steps.cosign-quoted-hash-continued.outcome}}"
+          COSIGN_FOLDED_REENABLED_OUTCOME: "${{steps.cosign-folded-reenabled.outcome}}"
+          COSIGN_PLAIN_MULTILINE_OUTCOME: "${{steps.cosign-plain-multiline.outcome}}"
+          COSIGN_CHAINED_KEYLESS_OUTCOME: "${{steps.cosign-chained-keyless.outcome}}"
+          COSIGN_CHAINED_LOGGED_OUTCOME: "${{steps.cosign-chained-logged.outcome}}"
+          COSIGN_REDIRECT_REENABLED_OUTCOME: "${{steps.cosign-redirect-reenabled.outcome}}"
+          COSIGN_NESTED_SUBSTITUTION_OUTCOME: "${{steps.cosign-nested-substitution.outcome}}"
+          COSIGN_SUBSTITUTION_HASH_OUTCOME: "${{steps.cosign-substitution-hash.outcome}}"
+          COSIGN_BACKTICK_HASH_OUTCOME: "${{steps.cosign-backtick-hash.outcome}}"
+          COSIGN_UNCLOSED_QUOTE_OUTCOME: "${{steps.cosign-unclosed-quote.outcome}}"
+          COSIGN_GITHUB_SCRIPT_OUTCOME: "${{steps.cosign-github-script.outcome}}"
+          COSIGN_GITHUB_SCRIPT_PATH_OUTCOME: "${{steps.cosign-github-script-path.outcome}}"
+          NPM_PROVENANCE_UNGUARDED_OUTCOME: "${{steps.npm-provenance-unguarded.outcome}}"
+          NPM_CONTINUED_SUBCOMMAND_OUTCOME: "${{steps.npm-continued-subcommand.outcome}}"
+          NPM_CONTINUED_OPTION_OUTCOME: "${{steps.npm-continued-option.outcome}}"
+          NPM_FOLDED_PROVENANCE_OUTCOME: "${{steps.npm-folded-provenance.outcome}}"
+          PNPM_PROVENANCE_OUTCOME: "${{steps.pnpm-provenance.outcome}}"
+          YARN_PROVENANCE_OUTCOME: "${{steps.yarn-provenance.outcome}}"
+          PNPM_RECURSIVE_PROVENANCE_OUTCOME: "${{steps.pnpm-recursive-provenance.outcome}}"
+          NPM_WORKSPACE_PROVENANCE_OUTCOME: "${{steps.npm-workspace-provenance.outcome}}"
+          NPM_PROVENANCE_ENV_OUTCOME: "${{steps.npm-provenance-env.outcome}}"
+          NPM_PROVENANCE_JOB_ENV_OUTCOME: "${{steps.npm-provenance-job-env.outcome}}"
+          NPM_PROVENANCE_WORKFLOW_ENV_OUTCOME: "${{steps.npm-provenance-workflow-env.outcome}}"
+          NPM_GITHUB_SCRIPT_OUTCOME: "${{steps.npm-github-script.outcome}}"
+          NESTED_ACTION_OUTCOME: "${{steps.nested-action.outcome}}"
+          ATTEST_LONE_DASH_OUTCOME: "${{steps.attest-lone-dash.outcome}}"
+          ATTEST_YAML_WORKFLOW_OUTCOME: "${{steps.attest-yaml-workflow.outcome}}"
+          ATTEST_YAML_ACTION_OUTCOME: "${{steps.attest-yaml-action.outcome}}"
+          ATTEST_FLOW_STYLE_OUTCOME: "${{steps.attest-flow-style.outcome}}"
+          ATTEST_USES_NEXT_LINE_OUTCOME: "${{steps.attest-uses-next-line.outcome}}"
+          ATTEST_ALIAS_USES_OUTCOME: "${{steps.attest-alias-uses.outcome}}"
+          ATTEST_ALIAS_STEP_OUTCOME: "${{steps.attest-alias-step.outcome}}"
+          ATTEST_ALIAS_NESTED_OUTCOME: "${{steps.attest-alias-nested.outcome}}"
+          ATTEST_ALIAS_UNLOCATED_OUTCOME: "${{steps.attest-alias-unlocated.outcome}}"
+          NPM_PUBLISH_ALIAS_OUTCOME: "${{steps.npm-publish-alias.outcome}}"
+          NPM_PROVENANCE_ENV_ALIAS_OUTCOME: "${{steps.npm-provenance-env-alias.outcome}}"
+        with:
+          script: |
+            // Sort order: the order the offending fixture steps run in
+            const checks = [
+              { outcome: process.env.ATTEST_NO_IF_OUTCOME, message: 'Attest with no condition was not detected' },
+              { outcome: process.env.ATTEST_UNRELATED_IF_OUTCOME, message: 'Attest with an unrelated condition was not detected' },
+              { outcome: process.env.ATTEST_PRIVATE_IF_OUTCOME, message: 'Attest for private repositories was not detected' },
+              { outcome: process.env.GUARD_IN_NEXT_STEP_OUTCOME, message: 'Attest whose guard is only in the next step was not detected' },
+              { outcome: process.env.COMMENTED_GUARD_OUTCOME, message: 'Attest whose guard is only in a trailing comment was not detected' },
+              { outcome: process.env.GUARD_OR_OUTCOME, message: 'Attest whose guard is one side of a top-level or was not detected' },
+              { outcome: process.env.GUARD_NEGATED_OUTCOME, message: 'Attest whose guard is negated was not detected' },
+              { outcome: process.env.GUARD_MIXED_EXPRESSION_OUTCOME, message: 'Attest whose guard sits beside a partial expression wrapper was not detected' },
+              { outcome: process.env.ATTEST_GUARD_INPUT_IS_PUBLIC_OUTCOME, message: 'Attest whose guard is an is-public input was not detected' },
+              { outcome: process.env.ATTEST_GUARD_ENV_IS_PUBLIC_OUTCOME, message: 'Attest whose guard is an is-public env value was not detected' },
+              {
+                outcome: process.env.ATTEST_GUARD_WORKFLOW_INPUT_VISIBILITY_OUTCOME,
+                message: 'Attest whose guard is a workflow repo-visibility input was not detected',
+              },
+              { outcome: process.env.COSIGN_LOGGED_OUTCOME, message: 'Signature uploaded to the transparency log was not detected' },
+              { outcome: process.env.COSIGN_KEYLESS_OUTCOME, message: 'Keyless signature was not detected' },
+              { outcome: process.env.COSIGN_KEY_EMPTY_OUTCOME, message: 'Signature with an empty key was not detected' },
+              { outcome: process.env.COSIGN_KEY_VARIABLE_OUTCOME, message: 'Signature with a variable key was not detected' },
+              { outcome: process.env.COSIGN_COMMENTED_OPTION_OUTCOME, message: 'Transparency log option only in a comment was not detected' },
+              { outcome: process.env.COSIGN_DEFAULT_SIGNING_CONFIG_OUTCOME, message: 'Signature using the default public signing config was not detected' },
+              { outcome: process.env.COSIGN_PATH_PREFIXED_OUTCOME, message: 'Signature from a path-prefixed cosign binary was not detected' },
+              { outcome: process.env.COSIGN_QUOTED_PATH_OUTCOME, message: 'Signature from a quoted path to the cosign binary was not detected' },
+              { outcome: process.env.COSIGN_CONTINUED_SUBCOMMAND_OUTCOME, message: 'Signature whose subcommand is on a continuation line was not detected' },
+              { outcome: process.env.COSIGN_GLOBAL_OPTIONS_OUTCOME, message: 'Signature with global options before the subcommand was not detected' },
+              { outcome: process.env.COSIGN_ATTEST_OUTCOME, message: 'Attestation uploaded to the transparency log was not detected' },
+              { outcome: process.env.COSIGN_SIGN_BLOB_OUTCOME, message: 'Keyless blob signature was not detected' },
+              { outcome: process.env.COSIGN_ATTEST_BLOB_OUTCOME, message: 'Blob attestation using the default public signing config was not detected' },
+              { outcome: process.env.COSIGN_ISSUE_CERTIFICATE_OUTCOME, message: 'Blob signature requesting a Fulcio certificate was not detected' },
+              { outcome: process.env.COSIGN_SIGNING_CONFIG_OUTCOME, message: 'Attestation loading a custom signing config was not detected' },
+              { outcome: process.env.COSIGN_TIMESTAMP_SERVER_OUTCOME, message: 'Signature sent to a timestamp authority was not detected' },
+              { outcome: process.env.COSIGN_TLOG_UPLOAD_REENABLED_OUTCOME, message: 'Log upload switched back on was not detected' },
+              { outcome: process.env.COSIGN_SIGNING_CONFIG_REENABLED_OUTCOME, message: 'Public signing config switched back on was not detected' },
+              { outcome: process.env.COSIGN_QUOTED_HASH_OUTCOME, message: 'Log upload switched back on after a quoted hash was not detected' },
+              {
+                outcome: process.env.COSIGN_QUOTED_HASH_CONTINUED_OUTCOME,
+                message: 'Log upload switched back on after a quoted hash on a continuation line was not detected',
+              },
+              { outcome: process.env.COSIGN_FOLDED_REENABLED_OUTCOME, message: 'Log upload switched back on in a folded run was not detected' },
+              { outcome: process.env.COSIGN_PLAIN_MULTILINE_OUTCOME, message: 'Log upload switched back on in a plain multi-line run was not detected' },
+              { outcome: process.env.COSIGN_CHAINED_KEYLESS_OUTCOME, message: 'Keyless signature chained after a compliant one was not detected' },
+              { outcome: process.env.COSIGN_CHAINED_LOGGED_OUTCOME, message: 'Logged signature chained after a compliant one was not detected' },
+              { outcome: process.env.COSIGN_REDIRECT_REENABLED_OUTCOME, message: 'Log upload switched back on after a redirection was not detected' },
+              { outcome: process.env.COSIGN_NESTED_SUBSTITUTION_OUTCOME, message: 'Keyless signature nested in a substitution was not detected' },
+              {
+                outcome: process.env.COSIGN_SUBSTITUTION_HASH_OUTCOME,
+                message: 'Log upload switched back on after a hash quoted inside a substitution was not detected',
+              },
+              {
+                outcome: process.env.COSIGN_BACKTICK_HASH_OUTCOME,
+                message: 'Log upload switched back on after a hash quoted inside backticks was not detected',
+              },
+              { outcome: process.env.COSIGN_UNCLOSED_QUOTE_OUTCOME, message: 'Transparency log option only in a comment read as quoted was not detected' },
+              { outcome: process.env.COSIGN_GITHUB_SCRIPT_OUTCOME, message: 'Signature from a github-script exec call was not detected' },
+              {
+                outcome: process.env.COSIGN_GITHUB_SCRIPT_PATH_OUTCOME,
+                message: 'Attestation from a github-script exec call with a path to the binary was not detected',
+              },
+              { outcome: process.env.NPM_PROVENANCE_UNGUARDED_OUTCOME, message: 'Unguarded npm provenance publish was not detected' },
+              { outcome: process.env.NPM_CONTINUED_SUBCOMMAND_OUTCOME, message: 'Provenance publish with its subcommand continued was not detected' },
+              { outcome: process.env.NPM_CONTINUED_OPTION_OUTCOME, message: 'Provenance publish with its option continued was not detected' },
+              { outcome: process.env.NPM_FOLDED_PROVENANCE_OUTCOME, message: 'Provenance publish with its option in a folded run was not detected' },
+              { outcome: process.env.PNPM_PROVENANCE_OUTCOME, message: 'Unguarded pnpm provenance publish was not detected' },
+              { outcome: process.env.YARN_PROVENANCE_OUTCOME, message: 'Unguarded yarn provenance publish was not detected' },
+              { outcome: process.env.PNPM_RECURSIVE_PROVENANCE_OUTCOME, message: 'Recursive pnpm provenance publish was not detected' },
+              { outcome: process.env.NPM_WORKSPACE_PROVENANCE_OUTCOME, message: 'Provenance publish from an npm workspace was not detected' },
+              { outcome: process.env.NPM_PROVENANCE_ENV_OUTCOME, message: 'Provenance switched on in the step env was not detected' },
+              { outcome: process.env.NPM_PROVENANCE_JOB_ENV_OUTCOME, message: 'Provenance switched on in the job env was not detected' },
+              { outcome: process.env.NPM_PROVENANCE_WORKFLOW_ENV_OUTCOME, message: 'Provenance switched on in the workflow env was not detected' },
+              { outcome: process.env.NPM_GITHUB_SCRIPT_OUTCOME, message: 'Publish through npm from a github-script exec call was not detected' },
+              { outcome: process.env.NESTED_ACTION_OUTCOME, message: 'Nested composite action attest without condition was not detected' },
+              { outcome: process.env.ATTEST_LONE_DASH_OUTCOME, message: 'Attest step starting with a dash on its own line was not detected' },
+              { outcome: process.env.ATTEST_YAML_WORKFLOW_OUTCOME, message: 'Attest without condition in a .yaml workflow was not detected' },
+              { outcome: process.env.ATTEST_YAML_ACTION_OUTCOME, message: 'Attest without condition in an action.yaml composite action was not detected' },
+              { outcome: process.env.ATTEST_FLOW_STYLE_OUTCOME, message: 'Attest step written as a flow mapping was not detected' },
+              {
+                outcome: process.env.ATTEST_USES_NEXT_LINE_OUTCOME,
+                message: 'Attest without condition with the action reference on the line after uses was not detected',
+              },
+              { outcome: process.env.ATTEST_ALIAS_USES_OUTCOME, message: 'Attest without condition reusing an aliased action reference was not detected' },
+              { outcome: process.env.ATTEST_ALIAS_STEP_OUTCOME, message: 'Attest step reused through an alias was not detected' },
+              {
+                outcome: process.env.ATTEST_ALIAS_NESTED_OUTCOME,
+                message: 'Attest step reused through an alias of an aliased action reference was not detected',
+              },
+              { outcome: process.env.ATTEST_ALIAS_UNLOCATED_OUTCOME, message: 'Aliased action reference in a step that cannot be located was not detected' },
+              { outcome: process.env.NPM_PUBLISH_ALIAS_OUTCOME, message: 'Provenance publish reused through an alias was not detected' },
+              { outcome: process.env.NPM_PROVENANCE_ENV_ALIAS_OUTCOME, message: 'Provenance env reused through an alias was not detected' },
+            ];
+
+            const missed = checks.filter(check => check.outcome !== 'failure');
+            for (const check of missed) {
+              core.error(`❌ ${check.message} (outcome: ${check.outcome})`);
+            }
+
+            if (missed.length !== 0) {
+              core.setFailed(`❌ ${missed.length} offending fixture step(s) were not detected`);
+              return;
+            }
+
+            core.info('✅ Every offending fixture step was detected');
