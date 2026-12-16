@@ -30,6 +30,9 @@ inputs:
   sleet-feed:
     description: "Sleet feed to push packages to"
     required: false
+  repo-visibility:
+    description: "Visibility of the repo (public or private); only a public repo attests the packages"
+    required: true
   dotnet-docker-platform:
     description: "Dotnet docker platform (e.g. linux-arm64)"
     required: false
@@ -420,4 +423,5 @@ runs:
         nuget-username: "${{inputs.nuget-username}}"
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
+        repo-visibility: "${{inputs.repo-visibility}}"
         dotnet-tool-sleet-version: "${{inputs.dotnet-tool-sleet-version}}"
