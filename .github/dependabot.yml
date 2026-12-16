@@ -53,7 +53,6 @@ updates:
       - dependency-name: "dotnetstandard-bip39"
       - dependency-name: "editorconfig"
       - dependency-name: "ErikEJ.DacFX.SqlServer.Rules"
-      - dependency-name: "ErikEJ.DacFX.TSQLSmellSCA"
       - dependency-name: "Figgle.*"
       - dependency-name: "FluentValidation.*"
       - dependency-name: "FunFair.BuildCheck.*"
