@@ -1,0 +1,163 @@
+--- # Tests the check-repo-visibility-valid action against valid and invalid repo-visibility values
+# Maintain in repo: funfair-server-template
+name: "Repo: Test check-repo-visibility-valid action"
+on:
+  pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
+    branches:
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/check-repo-visibility-valid/**"
+      - ".github/workflows/test-check-repo-visibility-valid.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-check-repo-visibility-valid:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      # A valid value that the action rejects fails the job here, so these steps need no assertion of their own.
+      - name: "Valid value: public"
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: "public"
+
+      - name: "Valid value: private"
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: "private"
+
+      - name: "Invalid value: unknown visibility"
+        id: unknown
+        continue-on-error: true
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: "bogus"
+
+      - name: "Invalid value: empty"
+        id: empty
+        continue-on-error: true
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: ""
+
+      - name: "Invalid value: wrong case"
+        id: wrong-case
+        continue-on-error: true
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: "Public"
+
+      - name: "Invalid value: trailing space"
+        id: trailing-space
+        continue-on-error: true
+        uses: ./.github/actions/check-repo-visibility-valid
+        with:
+          repo-visibility: "public "
+
+      - name: "Assert invalid values were rejected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          UNKNOWN_OUTCOME: "${{steps.unknown.outcome}}"
+          EMPTY_OUTCOME: "${{steps.empty.outcome}}"
+          WRONG_CASE_OUTCOME: "${{steps.wrong-case.outcome}}"
+          TRAILING_SPACE_OUTCOME: "${{steps.trailing-space.outcome}}"
+        with:
+          script: |
+            // Sort order: the order the invalid value steps run in
+            const checks = [
+              { outcome: process.env.UNKNOWN_OUTCOME, message: "Unknown visibility 'bogus' was not rejected" },
+              { outcome: process.env.EMPTY_OUTCOME, message: 'Empty visibility was not rejected' },
+              { outcome: process.env.WRONG_CASE_OUTCOME, message: "Wrong case visibility 'Public' was not rejected" },
+              { outcome: process.env.TRAILING_SPACE_OUTCOME, message: "Visibility 'public ' with a trailing space was not rejected" },
+            ];
+
+            const missed = checks.filter(check => check.outcome !== 'failure');
+            for (const check of missed) {
+              core.error(`❌ ${check.message} (outcome: ${check.outcome})`);
+            }
+
+            if (missed.length !== 0) {
+              core.setFailed(`❌ ${missed.length} invalid repo-visibility value(s) were not rejected`);
+              return;
+            }
+
+            core.info('✅ Every invalid repo-visibility value was rejected');
