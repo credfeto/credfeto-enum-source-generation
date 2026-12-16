@@ -135,6 +135,18 @@ inputs:
   docker-access-token:
     description: "Docker access token"
     required: true
+  docker-image-signing-key:
+    description: "Cosign private key (PEM contents) that signs a published image in a private repository"
+    required: false
+    default: ""
+  docker-image-signing-key-password:
+    description: "Password for docker-image-signing-key"
+    required: false
+    default: ""
+  docker-image-signing-public-key:
+    description: "Cosign public key (PEM contents) that verifies the image docker-image-signing-key signs; required when that key is set"
+    required: false
+    default: ""
   docker-app-owner:
     description: >-
       Deprecated: derived from the repository owner ('funfair' for funfair-tech); a set value
@@ -635,6 +647,7 @@ runs:
         nuget-username: "${{inputs.nuget-username}}"
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
+        repo-visibility: "${{steps.repo-visibility.outputs.value}}"
         github-token: "${{inputs.github-token}}"
         project-to-publish: "${{steps.docker_image.outputs.project-to-publish}}"
         dotnet-docker-platform: "${{steps.docker_image.outputs.docker-platform}}"
@@ -746,6 +759,10 @@ runs:
         docker-container-registry: "${{inputs.docker-container-registry}}"
         container-source: "${{github.workspace}}/server-dist/${{steps.docker_image.outputs.docker-platform}}"
         container-platform: "${{steps.docker_image.outputs.container-platform}}"
+        repo-visibility: "${{steps.repo-visibility.outputs.value}}"
+        docker-image-signing-key: "${{inputs.publish == 'true' && inputs.docker-image-signing-key || ''}}"
+        docker-image-signing-key-password: "${{inputs.publish == 'true' && inputs.docker-image-signing-key-password || ''}}"
+        docker-image-signing-public-key: "${{inputs.publish == 'true' && inputs.docker-image-signing-public-key || ''}}"
 
     - name: "Dotnet: SQL Deploy"
       if: |-
@@ -810,14 +827,16 @@ runs:
 
     # The npm build ships as a store-signed content package pushed by Sleet, never by npm publish, so it is attested as
     # a file rather than with npm publish --provenance. Same condition as the deploy below, plus the package name the
-    # npm action needs to build the package at all.
+    # npm action needs to build the package at all. Public repositories only: GitHub artifact attestations need a plan
+    # the organisation's private repositories do not have, so there the step fails the build.
     - name: "Dotnet: Attest NPM content package build provenance"
       if: |-
         (steps.check_files.outputs.NPM_EXIST_SRC == 'true' || steps.check_files.outputs.NPM_EXIST_ROOT == 'true') &&
         steps.check_files.outputs.NPM_SIGNING_EXIST == 'true' &&
         inputs.project-to-publish != '' &&
         env.DEPLOY == 'true' &&
-        inputs.publish == 'true'
+        inputs.publish == 'true' &&
+        steps.repo-visibility.outputs.value == 'public'
       uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
       with:
         subject-path: "${{github.workspace}}/dist/${{inputs.project-to-publish}}-${{inputs.build-version}}.nupkg"
