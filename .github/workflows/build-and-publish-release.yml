@@ -120,6 +120,8 @@ jobs:
     needs: [define-build-version]
 
     # Only this publishing job is given write scopes, including the attestation scopes; the workflow level is read-only.
+    # Attestation steps run only in public repositories; private repositories sign their pushed images with the
+    # organisation's cosign key instead.
     # Sort order: alphabetical, ascending, case-insensitive
     permissions:
       artifact-metadata: write
@@ -227,6 +229,9 @@ jobs:
           api-prefix: "${{vars.API_PREFIX}}"
           docker-username: "${{secrets.DOCKER_USERNAME}}"
           docker-access-token: "${{secrets.DOCKER_ACCESS_TOKEN}}"
+          docker-image-signing-key: "${{secrets.DOCKER_IMAGE_SIGNING_KEY}}"
+          docker-image-signing-key-password: "${{secrets.DOCKER_IMAGE_SIGNING_KEY_PASSWORD}}"
+          docker-image-signing-public-key: "${{vars.DOCKER_IMAGE_SIGNING_PUBLIC_KEY}}"
           dotnet-docker-platform: "${{vars.DOTNET_DOCKER_PLATFORM}}"
           dotnet-container-platform: "${{vars.DOTNET_CONTAINER_PLATFORM}}"
           sql-server: "${{vars.SQL_SERVER}}"
