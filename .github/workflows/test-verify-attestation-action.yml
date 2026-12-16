@@ -1,0 +1,345 @@
+--- # Tests that the verify-attestation action resolves the image digest, tries both build workflows, and only ever warns,
+# using stub aws and gh executables that record their arguments
+# Maintain in repo: funfair-server-template
+name: "Repo: Test verify-attestation action"
+on:
+  pull_request:
+    branches:
+      - main
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/verify-attestation/**"
+      - ".github/workflows/test-verify-attestation-action.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-verify-attestation-action:
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The stubs stand in for aws and gh so the test needs no AWS account, registry or attestation. Each call appends
+      # its arguments, one bracketed per line, followed by a separator line. The aws stub resolves each test tag to its
+      # own digest, ending in 1 (no attestation), 2 (release attestation) or 3 (pre-release attestation), and fails for
+      # the tag "missing". The gh stub records the registry login it was given and passes only for the digest and
+      # workflow pair that the tag stands for.
+      - name: "Install stub aws and gh"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const stubDir = path.join(process.env.RUNNER_TEMP, 'stub-verify-attestation');
+            fs.mkdirSync(stubDir, { recursive: true });
+            // Sort order: the stub script's line order
+            const awsStub = [
+              '#!/usr/bin/env bash',
+              'printf \'[%s]\\n\' "$@" >> "$RUNNER_TEMP/aws-calls.txt"',
+              'echo \'---\' >> "$RUNNER_TEMP/aws-calls.txt"',
+              'if [ "$2" = "get-login-password" ]; then echo "stub-password"; exit 0; fi',
+              'for arg in "$@"; do',
+              '  case "$arg" in',
+              '    imageTag=unattested) printf \'sha256:%064d\\n\' 1; exit 0 ;;',
+              '    imageTag=release-attested) printf \'sha256:%064d\\n\' 2; exit 0 ;;',
+              '    imageTag=pre-release-attested) printf \'sha256:%064d\\n\' 3; exit 0 ;;',
+              '  esac',
+              'done',
+              'echo "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" >&2',
+              'exit 254',
+              '',
+            ].join('\n');
+            // Sort order: the stub script's line order
+            const ghStub = [
+              '#!/usr/bin/env bash',
+              'printf \'[%s]\\n\' "$@" >> "$RUNNER_TEMP/gh-calls.txt"',
+              'echo \'---\' >> "$RUNNER_TEMP/gh-calls.txt"',
+              'printf \'%s\\t%s\\t%s\\n\' "$DOCKER_CONFIG" "$(cat "$DOCKER_CONFIG/config.json")" "$GH_TOKEN" >> "$RUNNER_TEMP/gh-logins.txt"',
+              'case "$3|$7" in',
+              '  *2\\|*/build-and-publish-release.yml) exit 0 ;;',
+              '  *3\\|*/build-and-publish-pre-release.yml) exit 0 ;;',
+              'esac',
+              'echo "stub: no matching attestation" >&2',
+              'exit 1',
+              '',
+            ].join('\n');
+            for (const [name, stub] of [['aws', awsStub], ['gh', ghStub]]) {
+              fs.writeFileSync(path.join(stubDir, name), stub, { mode: 0o755 });
+              fs.chmodSync(path.join(stubDir, name), 0o755);
+            }
+
+            for (const log of ['aws-calls.txt', 'gh-calls.txt', 'gh-logins.txt']) {
+              fs.writeFileSync(path.join(process.env.RUNNER_TEMP, log), '');
+            }
+
+            core.addPath(stubDir);
+
+      - name: "Image without an attestation warns"
+        id: unattested
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "example-owner"
+          name: "example-app"
+          registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+          version: "unattested"
+          repository: "example-org/example-repo"
+          github-token: "stub-token"
+
+      - name: "Image attested by the release workflow verifies"
+        id: release-attested
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "example-owner"
+          name: "example-app"
+          registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+          version: "release-attested"
+          repository: "example-org/example-repo"
+          github-token: "stub-token"
+
+      - name: "Image attested by the pre-release workflow verifies"
+        id: pre-release-attested
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "example-owner"
+          name: "example-app"
+          registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+          version: "pre-release-attested"
+          repository: "example-org/example-repo"
+          github-token: "stub-token"
+
+      - name: "Tag that does not resolve warns"
+        id: missing
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "example-owner"
+          name: "example-app"
+          registry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
+          version: "missing"
+          repository: "example-org/example-repo"
+          github-token: "stub-token"
+
+      - name: "Registry that is not ECR warns"
+        id: not-ecr
+        uses: ./.github/actions/verify-attestation
+        with:
+          owner: "example-owner"
+          name: "example-app"
+          registry: "registry.example.com"
+          version: "unattested"
+          repository: "example-org/example-repo"
+          github-token: "stub-token"
+
+      - name: "Assert verify-attestation behaved as expected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          UNATTESTED_VERIFIED: "${{steps.unattested.outputs.verified}}"
+          UNATTESTED_DIGEST: "${{steps.unattested.outputs.digest}}"
+          RELEASE_VERIFIED: "${{steps.release-attested.outputs.verified}}"
+          RELEASE_DIGEST: "${{steps.release-attested.outputs.digest}}"
+          PRE_RELEASE_VERIFIED: "${{steps.pre-release-attested.outputs.verified}}"
+          PRE_RELEASE_DIGEST: "${{steps.pre-release-attested.outputs.digest}}"
+          MISSING_VERIFIED: "${{steps.missing.outputs.verified}}"
+          MISSING_DIGEST: "${{steps.missing.outputs.digest}}"
+          NOT_ECR_VERIFIED: "${{steps.not-ecr.outputs.verified}}"
+          NOT_ECR_DIGEST: "${{steps.not-ecr.outputs.digest}}"
+          UNATTESTED_REASON: "${{steps.unattested.outputs.reason}}"
+          RELEASE_REASON: "${{steps.release-attested.outputs.reason}}"
+          PRE_RELEASE_REASON: "${{steps.pre-release-attested.outputs.reason}}"
+          MISSING_REASON: "${{steps.missing.outputs.reason}}"
+          NOT_ECR_REASON: "${{steps.not-ecr.outputs.reason}}"
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            let failed = false;
+            const fail = message => {
+              core.error(`❌ ${message}`);
+              failed = true;
+            };
+
+            const registry = '123456789012.dkr.ecr.eu-west-1.amazonaws.com';
+            const digest = last => `sha256:${String(last).padStart(64, '0')}`;
+
+            // Sort order: the order the steps under test run in
+            const outcomes = [
+              { name: 'unattested', verified: process.env.UNATTESTED_VERIFIED, digest: process.env.UNATTESTED_DIGEST, expected: ['false', digest(1)] },
+              { name: 'release-attested', verified: process.env.RELEASE_VERIFIED, digest: process.env.RELEASE_DIGEST, expected: ['true', digest(2)] },
+              {
+                name: 'pre-release-attested',
+                verified: process.env.PRE_RELEASE_VERIFIED,
+                digest: process.env.PRE_RELEASE_DIGEST,
+                expected: ['true', digest(3)],
+              },
+              { name: 'missing', verified: process.env.MISSING_VERIFIED, digest: process.env.MISSING_DIGEST, expected: ['false', ''] },
+              { name: 'not-ecr', verified: process.env.NOT_ECR_VERIFIED, digest: process.env.NOT_ECR_DIGEST, expected: ['false', ''] },
+            ];
+            for (const { name, verified, digest: actualDigest, expected: [expectedVerified, expectedDigest] } of outcomes) {
+              if (verified !== expectedVerified || actualDigest !== expectedDigest) {
+                fail(`${name}: verified '${verified}' digest '${actualDigest}', expected '${expectedVerified}' and '${expectedDigest}'`);
+              }
+            }
+
+            // The warning names the command's own error, so each failing scenario reports why it was not verified.
+            // Sort order: the order the steps under test run in
+            const reasons = [
+              { name: 'unattested', actual: process.env.UNATTESTED_REASON, expected: 'stub: no matching attestation' },
+              { name: 'release-attested', actual: process.env.RELEASE_REASON, expected: '' },
+              { name: 'pre-release-attested', actual: process.env.PRE_RELEASE_REASON, expected: '' },
+              { name: 'missing', actual: process.env.MISSING_REASON, expected: 'ImageNotFoundException' },
+              { name: 'not-ecr', actual: process.env.NOT_ECR_REASON, expected: 'is not an AWS ECR registry host' },
+            ];
+            for (const { name, actual, expected } of reasons) {
+              if (expected === '' ? actual !== '' : !actual.includes(expected)) {
+                fail(`${name}: reason '${actual}', expected ${expected === '' ? 'none' : `it to contain '${expected}'`}`);
+              }
+            }
+
+            const readCalls = log => fs.readFileSync(path.join(process.env.RUNNER_TEMP, log), 'utf8').replace(/\n$/, '').split('\n');
+            const toLines = calls => calls.flatMap(call => [...call.map(arg => `[${arg}]`), '---']);
+            const compare = (label, expectedCalls, actual) => {
+              const expected = toLines(expectedCalls);
+              if (expected.length !== actual.length || expected.some((line, index) => line !== actual[index])) {
+                core.info(`Expected:\n${expected.join('\n')}`);
+                core.info(`Actual:\n${actual.join('\n')}`);
+                fail(`${label} was not called with the expected arguments`);
+              }
+            };
+
+            const describe = tag => [
+              'ecr', 'describe-images',
+              '--registry-id', '123456789012',
+              '--region', 'eu-west-1',
+              '--repository-name', 'example-owner/example-app',
+              '--image-ids', `imageTag=${tag}`,
+              '--query', 'imageDetails[0].imageDigest',
+              '--output', 'text',
+            ];
+            const login = ['ecr', 'get-login-password', '--region', 'eu-west-1'];
+            // Sort order: the order the steps under test call aws in
+            const expectedAwsCalls = [
+              describe('unattested'), login,
+              describe('release-attested'), login,
+              describe('pre-release-attested'), login,
+              describe('missing'),
+            ];
+            compare('aws', expectedAwsCalls, readCalls('aws-calls.txt'));
+
+            const verify = (last, workflow) => [
+              'attestation', 'verify', `oci://${registry}/example-owner/example-app@${digest(last)}`,
+              '--repo', 'example-org/example-repo',
+              '--signer-workflow', `example-org/example-repo/.github/workflows/${workflow}`,
+            ];
+            const preRelease = 'build-and-publish-pre-release.yml';
+            const release = 'build-and-publish-release.yml';
+            // Sort order: the order the steps under test call gh in
+            const expectedGhCalls = [
+              verify(1, preRelease), verify(1, release),
+              verify(2, preRelease), verify(2, release),
+              verify(3, preRelease),
+            ];
+            compare('gh', expectedGhCalls, readCalls('gh-calls.txt'));
+
+            // Every gh call is given a login to the image's registry, in a docker config that is removed afterwards.
+            const expectedConfig = JSON.stringify({ auths: { [registry]: { auth: Buffer.from('AWS:stub-password').toString('base64') } } });
+            const logins = readCalls('gh-logins.txt').filter(line => line !== '');
+            if (logins.length !== expectedGhCalls.length) {
+              fail(`gh recorded ${logins.length} registry logins, expected ${expectedGhCalls.length}`);
+            }
+
+            for (const login of logins) {
+              const [dockerConfig, config, token] = login.split('\t');
+              if (token !== 'stub-token') {
+                fail(`gh was given GH_TOKEN '${token}', expected the github-token input`);
+              }
+
+              if (config !== expectedConfig) {
+                fail(`gh was given docker config '${config}', expected '${expectedConfig}'`);
+              }
+
+              if (dockerConfig === '' || fs.existsSync(dockerConfig)) {
+                fail(`docker config '${dockerConfig}' was not removed after verification`);
+              }
+            }
+
+            if (failed) {
+              core.setFailed('❌ The verify-attestation action did not behave as expected');
+              return;
+            }
+
+            core.info('✅ verify-attestation resolved digests, tried both workflows and only warned');
