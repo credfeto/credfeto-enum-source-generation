@@ -1,0 +1,773 @@
+--- # Fail if an attestation or signing step could publish a private repository's metadata
+# Maintain in repo: funfair-server-template
+name: "Check Attestation Steps Guarded"
+description: "Fails if an attest step or provenance publish is not limited to public repositories, or if a cosign signature reaches public Sigstore"
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+    - name: "Check attestation steps are limited to public repositories"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          // GitHub artifact attestations and npm provenance write the repository name, workflow and commit to the public
+          // Sigstore transparency log, and a private repository's plan cannot use GitHub attestations at all.
+          // Case-insensitive because GitHub resolves action owner and repository names regardless of case.
+          const attestUses = /^(\s*)(-\s+)?uses\s*:\s*(&\S+\s+)?["']?actions\/attest(-sbom|-build-provenance)?@/i;
+          // The same reference anywhere else on a line, such as in a flow mapping step or on the line after its uses:
+          // key, so a step the line checks cannot read is reported rather than missed.
+          const attestReference = /actions\/attest(-sbom|-build-provenance)?@/i;
+          // A uses: key whose plain or block scalar value starts on the next line: only an anchor or a block scalar header
+          // may follow it. A quoted value that starts on the key line is not read, so it is reported.
+          const usesKeyAlone = /^(\s*-\s+|\s*)uses\s*:(\s+&\S+)?\s*([|>][1-9+-]*)?$/;
+          // Each pattern must match a whole operand of the condition's top-level && chain, so a guard that is negated or
+          // sits beside an || cannot pass. Only a step output counts in a workflow: an input, env value or variable is set
+          // by whoever calls, dispatches or configures it, so it says nothing about the repository's visibility.
+          // Sort order: alphabetical by the output name, ascending, case-insensitive
+          const stepPublicConditions = [
+            /^steps\.[\w-]+\.outputs\.is-public\s*==\s*'true'$/,
+            /^steps\.repo-visibility\.outputs\.value\s*==\s*'public'$/,
+          ];
+          // A composite action may also use its repo-visibility input, which check-repo-visibility-valid checks and the
+          // build action sets from check-repo-visibility.
+          const actionPublicConditions = [...stepPublicConditions, /^inputs\.repo-visibility\s*==\s*'public'$/];
+          // The binary may carry a path and closing quote, and global options (each with an optional separate value) may
+          // come before the subcommand. Signing and attesting, for images and blobs alike, share the same signing options.
+          const signCommand = /(^|[\s;&|('"`\/])cosign["'`]?(\s+-\S*(\s+[^\s-]\S*)?)*\s+(sign|attest)(-blob)?(?![\w-])/;
+          // Each --key with its value after = or a space: one shell word, whose quoted parts may hold spaces. The last
+          // group holds whatever follows the word when it does not end at a space, such as an unclosed quote.
+          const signingKeyOptions = /(^|\s)--key(=|\s+|$)((?:"[^"]*"|'[^']*'|[^\s"'])*)(\S?)/g;
+          // cosign signs keyless when --key is empty, so a key given as a shell expansion signs keyless whenever the
+          // expansion is empty. env://NAME has cosign read the variable itself, and an empty env:// name is no key.
+          const shellExpansion = /[$`]/;
+          const keyValueProblem = ([, , , value, trailing]) => {
+            if (shellExpansion.test(value)) {
+              return variableKeyMessage;
+            }
+
+            const bare = value.replace(/["']/g, '');
+            return trailing !== '' || bare === '' || bare.startsWith('-') || bare === 'env://' ? emptyKeyMessage : null;
+          };
+          // Every --key must be acceptable, since cosign takes the last value given, and at least one must be present.
+          const signingKeyMessages = command => {
+            const options = [...command.matchAll(signingKeyOptions)];
+            return options.length === 0 ? [keylessMessage] : [...new Set(options.map(keyValueProblem).filter(message => message !== null))];
+          };
+          const escapedOption = option => option.replace(/[.*+?^()|[\]{}$\\]/g, '\\$&');
+          // The option given as exactly =false, so =falsey does not count.
+          const explicitFalse = option => new RegExp(`(^|\\s)${escapedOption(option)}=false(?![\\w-])`);
+          // Any occurrence of the option, bare or with a value, other than exactly =false.
+          const notFalse = option => new RegExp(`(^|[\\s"'])${escapedOption(option)}(?![\\w-])(?!=false(?![\\w-]))`);
+          // Any occurrence of the option, bare or followed by a value after = or a space.
+          const optionPresent = option => new RegExp(`(^|[\\s"'])${escapedOption(option)}(=|[\\s"']|$)`);
+          // Each of these must be given as =false. cosign takes the last value given for an option, so a later bare flag or
+          // other value turns the public service back on even when =false is present as well; every occurrence must be the
+          // explicit =false.
+          // Sort order: alphabetical by option name
+          const falseOnlyOptions = [
+            {
+              option: '--tlog-upload',
+              missingMessage: 'cosign signature is uploaded to the public transparency log; add --tlog-upload=false.',
+            },
+            {
+              // cosign v3 rejects --tlog-upload=false unless its default public signing config is switched off as well.
+              option: '--use-signing-config',
+              missingMessage: 'cosign signature uses the default public signing config; add --use-signing-config=false.',
+            },
+          ].map(entry => ({ ...entry, explicitFalse: explicitFalse(entry.option), notFalse: notFalse(entry.option) }));
+          // Even with --key and the =false options above, each of these sends the signature to a public Sigstore service. Each
+          // name is anchored at its start, so --use-signing-config=false is not taken for --signing-config, and a value
+          // may follow after = or a space. --issue-certificate is a flag, so only an explicit =false is allowed.
+          // Sort order: alphabetical by option name
+          const publicServiceOptions = [
+            {
+              option: '--issue-certificate',
+              pattern: notFalse('--issue-certificate'),
+              effect: 'requests a Fulcio certificate, which logs the repository identity publicly',
+            },
+            {
+              option: '--signing-config',
+              effect: 'loads a signing config, which can name public Rekor, Fulcio or timestamp services',
+            },
+            {
+              option: '--timestamp-server-url',
+              effect: 'sends the signature to a timestamp authority',
+            },
+          ].map(entry => ({ ...entry, pattern: entry.pattern ?? optionPresent(entry.option) }));
+          // The optional p takes in pnpm, and yarn publishes through its own npm subcommand, so both match as npm does.
+          // Global options (each with an optional separate value), such as a workspace filter or recursive flag, may come
+          // before the subcommand, as for cosign; a script name after run is not an option, so running a script is not a publish.
+          const publishCommand = /(^|[\s;&|('"`])p?npm(\s+-\S*(\s+[^\s-]\S*)?)*\s+publish(?![\w-])/;
+          const provenanceOption = /(^|\s)--provenance(?![\w-])/;
+          // Provenance is also on when an env: map of the step, its job or the workflow sets the npm config variable,
+          // which npm reads whatever its case. The map may be a block below the key or a one-line {} map after it.
+          // Settings a workflow file cannot show are out of scope: .npmrc, package.json publishConfig, and a variable
+          // set inline before the command, exported in the script or written to GITHUB_ENV.
+          const envKey = /^(\s*-\s+|\s*)env\s*:(.*)$/;
+          const provenanceEntry = /(^|[{,\s])["']?npm_config_provenance["']?\s*:([^,}]*)/i;
+          // A step starts at a sequence item holding a key, or at one holding only an anchor with the step's keys below it.
+          const stepKeyLine = /^\s*-\s+(["']?[\w-]+["']?\s*:|&\S+\s*(#.*)?$)/;
+          const ifKey = /^(\s*-\s+|\s*)if\s*:/;
+          const guardAdvice = "add a repo-visibility == 'public' or is-public == 'true' condition to";
+          const unguardedAttestMessage = `Attest step is not limited to public repositories; ${guardAdvice} its if:.`;
+          const unlocatedAttestMessage = 'Attest step could not be located, so its guard could not be checked; start the step with "- key:" on one line.';
+          const unreadableAttestMessage =
+            'Attest action is referenced outside a uses: key the check can read, so its guard could not be checked; write the step in block style.';
+          const keylessMessage = 'cosign signature is keyless, which logs the repository identity publicly; sign with --key.';
+          const emptyKeyMessage = 'cosign --key has no value the check can read, and an empty key signs keyless; give a key file or env://NAME.';
+          const variableKeyMessage =
+            'cosign --key is a shell expansion, and cosign signs keyless if it is empty; use env://NAME so cosign reads the key and fails when it is unset.';
+          const publicServiceMessage = ({ option, effect }) => `cosign signature ${effect}; remove ${option}.`;
+          const reenablingMessage = ({ option }) =>
+            `cosign signature sets ${option} to something other than false, and the last value given wins; keep only ${option}=false.`;
+          const unguardedProvenanceMessage = `npm provenance publish is not limited to public repositories; ${guardAdvice} its step's if:.`;
+          const workflowInputGuardMessage =
+            "Step is limited by a workflow input, which its caller sets; use steps.<id>.outputs.is-public == 'true' from check-repo-visibility.";
+          const nestedInvocationsMessage =
+            'Signing or publish commands share a subshell or substitution, so the check cannot tell their options apart; run each as its own command.';
+          const unclosedCommandMessage =
+            'Signing or publish command leaves a quote or substitution open at its end, so the check cannot tell its options from its comment; close it.';
+
+          // GitHub accepts both extensions for workflows and both names for composite actions.
+          const isYaml = name => name.endsWith('.yml') || name.endsWith('.yaml');
+          const isActionFile = name => name === 'action.yml' || name === 'action.yaml';
+
+          const listActionFiles = folder =>
+            fs.readdirSync(folder, { withFileTypes: true }).flatMap(entry => {
+              const entryPath = path.join(folder, entry.name);
+              if (entry.isDirectory()) {
+                return listActionFiles(entryPath);
+              }
+
+              return entry.isFile() && isActionFile(entry.name) ? [entryPath] : [];
+            });
+
+          // Each file is marked by the folder it was found in, so a workflow named action.yml is still read as a workflow.
+          const listFiles = () => {
+            const workflowsDir = path.join('.github', 'workflows');
+            const actionsDir = path.join('.github', 'actions');
+            const workflows = fs.existsSync(workflowsDir)
+              ? fs.readdirSync(workflowsDir).filter(isYaml).map(name => ({ file: path.join(workflowsDir, name), isAction: false }))
+              : [];
+            const actions = fs.existsSync(actionsDir) ? listActionFiles(actionsDir).map(file => ({ file, isAction: true })) : [];
+            return [...workflows, ...actions].sort((left, right) => (left.file < right.file ? -1 : 1));
+          };
+
+          const indentOf = line => line.length - line.trimStart().length;
+          const isComment = line => line.trimStart().startsWith('#') || line.startsWith('---');
+          const isContent = line => line.trim() !== '' && !isComment(line);
+          // Returns a function that drops a YAML line's comment: a # that starts a word (at the line start or after
+          // unescaped whitespace) outside the quotes given, up to the end of the line. A quote still open at a line end
+          // carries on to the next line given to the same function. A backslash escapes the next character only where
+          // double quotes count, and never in single quotes. Shell text nests, so it is read with shellReader instead.
+          const commentStripper = quotes => {
+            const escapes = quotes.includes('"');
+            let quote = null;
+            return line => {
+              let atWordStart = true;
+              for (let index = 0; index < line.length; index++) {
+                const character = line[index];
+                if (escapes && quote !== "'" && character === '\\') {
+                  index++;
+                  atWordStart = false;
+                } else if (quote !== null) {
+                  quote = character === quote ? null : quote;
+                } else if (character === '#' && atWordStart) {
+                  return line.slice(0, index);
+                } else if (quotes.includes(character)) {
+                  quote = character;
+                  atWordStart = false;
+                } else {
+                  atWordStart = /\s/.test(character);
+                }
+              }
+
+              return line;
+            };
+          };
+          const yamlQuotes = `'"`;
+          // Reads shell text as the shell nests it. Quotes, subshells, $( ) and backtick substitutions and ${ } expansions
+          // are each tracked by the closer they wait for, so a quote inside a substitution inside double quotes is read as
+          // the shell reads it, and a backslash escapes the next character everywhere but in single quotes. read takes one
+          // piece of text at a time, carrying whatever is still open on to the next piece. It calls atTopLevel with the
+          // index of each character outside all of them that neither opens one nor is escaped, and returns the first
+          // index for which that returns true, or -1. isOpen says whether anything is still open.
+          const shellReader = () => {
+            const closers = [];
+            const read = (text, atTopLevel) => {
+              for (let index = 0; index < text.length; index++) {
+                const character = text[index];
+                const closer = closers.at(-1);
+                if (closer === "'") {
+                  if (character === "'") {
+                    closers.pop();
+                  }
+                } else if (character === '\\') {
+                  index++;
+                } else if (character === closer) {
+                  closers.pop();
+                } else if (character === '$' && (text[index + 1] === '(' || text[index + 1] === '{')) {
+                  closers.push(text[index + 1] === '(' ? ')' : '}');
+                  index++;
+                } else if (character === '`') {
+                  closers.push('`');
+                } else if (closer === '"') {
+                  // Inside double quotes only the closing quote, an escape and a substitution count.
+                } else if (character === "'" || character === '"') {
+                  closers.push(character);
+                } else if (character === '(') {
+                  closers.push(')');
+                } else if (closers.length === 0 && atTopLevel(index)) {
+                  return index;
+                }
+              }
+
+              return -1;
+            };
+
+            return { read, isOpen: () => closers.length > 0 };
+          };
+          // Returns a stripper whose strip drops a shell line's comment: a # that starts a word (at the line start or after
+          // unescaped whitespace) with nothing shellReader tracks open, up to the end of the line. Whatever is still open at
+          // a line end carries on to the next line given to the same stripper, and its isOpen says whether anything is.
+          const shellCommentStripper = () => {
+            const reader = shellReader();
+            const strip = line => {
+              let wordStart = 0;
+              const commentStart = reader.read(line, index => {
+                if (/\s/.test(line[index])) {
+                  wordStart = index + 1;
+                  return false;
+                }
+
+                return line[index] === '#' && index === wordStart;
+              });
+              return commentStart === -1 ? line : line.slice(0, commentStart);
+            };
+
+            return { strip, isOpen: reader.isOpen };
+          };
+          // The quotes that hide a # in an if: value. YAML ends a plain scalar at a comment even inside the expression's
+          // quotes, but not a quoted one. A block scalar holds no comments after its header, and an expression has no #
+          // outside its single-quoted strings, so only a # outside those (such as a comment line after it) is dropped.
+          const conditionQuotes = value => {
+            const first = value.trimStart().charAt(0);
+            if (first === '"' || first === "'") {
+              return first;
+            }
+
+            return first === '|' || first === '>' ? "'" : '';
+          };
+
+          // Climbs through ever shallower lines until one is a sequence item holding a key, which is the step around the line.
+          const stepStartFor = (lines, lineIndex) => {
+            if (stepKeyLine.test(lines[lineIndex])) {
+              return lineIndex;
+            }
+
+            let minimumIndent = indentOf(lines[lineIndex]);
+            for (let index = lineIndex - 1; index >= 0; index--) {
+              const line = lines[index];
+              if (isContent(line) && indentOf(line) < minimumIndent) {
+                if (stepKeyLine.test(line)) {
+                  return index;
+                }
+
+                minimumIndent = indentOf(line);
+              }
+            }
+
+            return -1;
+          };
+
+          const stepEndFor = (lines, start) => {
+            const dashIndent = indentOf(lines[start]);
+            for (let index = start + 1; index < lines.length; index++) {
+              if (isContent(lines[index]) && indentOf(lines[index]) <= dashIndent) {
+                return index;
+              }
+            }
+
+            return lines.length;
+          };
+
+          // The if: value is its own line plus every deeper line after it, which covers plain, |- and >- forms alike.
+          // Comments are dropped so a commented-out guard does not count.
+          const stepCondition = (lines, start) => {
+            const keyIndent = /^\s*-\s+/.exec(lines[start])[0].length;
+            const end = stepEndFor(lines, start);
+            for (let index = start; index < end; index++) {
+              const line = lines[index];
+              const atStepKey = index === start || indentOf(line) === keyIndent;
+              if (isContent(line) && atStepKey && ifKey.test(line)) {
+                const valueLines = [line.replace(ifKey, '')];
+                for (let next = index + 1; next < end && (!isContent(lines[next]) || indentOf(lines[next]) > keyIndent); next++) {
+                  valueLines.push(lines[next]);
+                }
+
+                return valueLines.map(commentStripper(conditionQuotes(valueLines.join('\n')))).join('\n');
+              }
+            }
+
+            return null;
+          };
+
+          // Splits an expression at each top-level && or ||, skipping brackets and the contents of quoted strings.
+          const topLevelSplit = (expression, operator) => {
+            const parts = [];
+            let depth = 0;
+            let quoted = false;
+            let partStart = 0;
+            for (let index = 0; index < expression.length; index++) {
+              const character = expression[index];
+              if (character === "'") {
+                quoted = !quoted;
+              } else if (!quoted && (character === '(' || character === '[')) {
+                depth++;
+              } else if (!quoted && (character === ')' || character === ']')) {
+                depth--;
+              } else if (!quoted && depth === 0 && expression.startsWith(operator, index)) {
+                parts.push(expression.slice(partStart, index).trim());
+                partStart = index + operator.length;
+                index += operator.length - 1;
+              }
+            }
+
+            parts.push(expression.slice(partStart).trim());
+            return parts;
+          };
+
+          // Index of the bracket that closes the one opening at index 0, ignoring brackets inside quoted strings.
+          const closingBracketFor = expression => {
+            let depth = 0;
+            let quoted = false;
+            for (let index = 0; index < expression.length; index++) {
+              const character = expression[index];
+              if (character === "'") {
+                quoted = !quoted;
+              } else if (!quoted && character === '(') {
+                depth++;
+              } else if (!quoted && character === ')' && --depth === 0) {
+                return index;
+              }
+            }
+
+            return -1;
+          };
+
+          const withoutOuterBrackets = expression => {
+            let result = expression.trim();
+            while (result.startsWith('(') && closingBracketFor(result) === result.length - 1) {
+              result = result.slice(1, -1).trim();
+            }
+
+            return result;
+          };
+
+          // True only when the expression cannot be true unless a public guard is: it has no top-level ||, and one of its
+          // top-level && operands is a guard itself or, once its brackets are removed, an && chain that requires one.
+          // A negated operand starts with !, so it never matches a guard pattern.
+          const requiresPublic = (expression, guards) => {
+            const bare = withoutOuterBrackets(expression);
+            if (topLevelSplit(bare, '||').length > 1) {
+              return false;
+            }
+
+            const operands = topLevelSplit(bare, '&&');
+            return operands.length === 1
+              ? guards.some(pattern => pattern.test(bare))
+              : operands.some(operand => requiresPublic(operand, guards));
+          };
+
+          // Reduces an if: value to the bare expression: block scalar indicator, YAML quoting and expression wrapper removed, and every
+          // run of whitespace collapsed to one space.
+          const conditionExpression = condition => {
+            let expression = condition.replace(/\s+/g, ' ').trim().replace(/^[|>][1-9+-]*(\s|$)/, '').trim();
+            if (expression.length > 1 && expression.startsWith('"') && expression.endsWith('"')) {
+              expression = expression.slice(1, -1).trim();
+            } else if (expression.length > 1 && expression.startsWith("'") && expression.endsWith("'")) {
+              expression = expression.slice(1, -1).replaceAll("''", "'").trim();
+            }
+
+            const wrapped = /^\$\{\{(.*)\}\}$/.exec(expression);
+            return wrapped === null ? expression : wrapped[1].trim();
+          };
+
+          // GitHub evaluates an if: as one expression only when the wrapper, if any, spans the whole value; a wrapper
+          // that covers only part of it makes the value a string interpolation, which is truthy whenever it is not
+          // empty. So any wrapper brace left after conditionExpression means the step runs whatever the guard says.
+          const expressionBrace = /\$\{\{|\}\}/;
+
+          const isPublicOnly = (lines, start, guards) => {
+            const condition = stepCondition(lines, start);
+            if (condition === null) {
+              return false;
+            }
+
+            const expression = conditionExpression(condition);
+            return !expressionBrace.test(expression) && requiresPublic(expression, guards);
+          };
+
+          // The finding for a step that is not limited to public repositories, or none when it is. A workflow step that
+          // would pass in a composite action is limited only by an input its caller sets, so it gets its own message.
+          const guardFindings = (lines, start, isAction, line, message) => {
+            if (start !== -1 && isPublicOnly(lines, start, isAction ? actionPublicConditions : stepPublicConditions)) {
+              return [];
+            }
+
+            const callerSet = !isAction && start !== -1 && isPublicOnly(lines, start, actionPublicConditions);
+            return [{ line, message: callerSet ? workflowInputGuardMessage : message }];
+          };
+
+          // Shell continuation lines are joined so options on a later line count towards the command on the first. One
+          // stripper reads them all, so a quote or substitution that runs across a continuation keeps its # out of
+          // comments. Returns the text of each line the command spans, without its comment or continuation backslash, and
+          // whether a quote or substitution is still open at its end.
+          const commandAt = (lines, lineIndex) => {
+            const stripper = shellCommentStripper();
+            const parts = [];
+            for (let index = lineIndex; index < lines.length; index++) {
+              const line = stripper.strip(lines[index]).trimEnd();
+              if (!line.endsWith('\\')) {
+                parts.push(line);
+                break;
+              }
+
+              parts.push(line.slice(0, -1));
+            }
+
+            return { parts, open: stripper.isOpen() };
+          };
+
+          // Every command the lines hold, from the content line it starts on. The lines a command continues on to start
+          // no command of their own, so each command is read once, from its start, with the state it carries.
+          const shellCommands = lines => {
+            const commands = [];
+            for (let start = 0; start < lines.length; ) {
+              if (!isContent(lines[start])) {
+                start++;
+                continue;
+              }
+
+              const command = commandAt(lines, start);
+              commands.push({ start, ...command });
+              start += command.parts.length;
+            }
+
+            return commands;
+          };
+
+          // A ; & or | that ends a command. The & or | of a redirection such as 2>&1, &>file or >|file does not, since
+          // the command's options can carry on after it.
+          const isSeparator = (command, index) => {
+            const character = command[index];
+            if (character === ';') {
+              return true;
+            }
+
+            const inRedirection = /[<>]/.test(command.charAt(index - 1)) || (character === '&' && command.charAt(index + 1) === '>');
+            return (character === '&' || character === '|') && !inRedirection;
+          };
+
+          // Splits a joined command into the commands the shell runs one after another, at each separator outside
+          // everything shellReader tracks. A command nested inside one stays in the segment that holds it, so its options
+          // are never cut off from it.
+          const shellSegments = command => {
+            const segments = [];
+            let segmentStart = 0;
+            shellReader().read(command, index => {
+              if (isSeparator(command, index)) {
+                segments.push(command.slice(segmentStart, index));
+                segmentStart = index + 1;
+              }
+
+              return false;
+            });
+            segments.push(command.slice(segmentStart));
+            return segments;
+          };
+
+          // Copies that find every invocation in a segment, so one holding two of them, nested where shellSegments cannot
+          // split them apart, is reported rather than checked as if its options belonged to both.
+          const signInvocations = new RegExp(signCommand.source, 'g');
+          const publishInvocations = new RegExp(publishCommand.source, 'g');
+          const invocationCount = segment => (segment.match(signInvocations)?.length ?? 0) + (segment.match(publishInvocations)?.length ?? 0);
+
+          // Off only when empty or exactly false, so an expression or any other value counts as on.
+          const enablesProvenance = value => {
+            const bare = value.trim().replace(/^(["'])(.*)\1$/, '$2');
+            return bare !== '' && bare !== 'false';
+          };
+
+          // The nearest content line above the given one that is shallower than it, or -1 when there is none.
+          const parentIndexFor = (lines, index) => {
+            for (let parent = index - 1; parent >= 0; parent--) {
+              if (isContent(lines[parent]) && indentOf(lines[parent]) < indentOf(lines[index])) {
+                return parent;
+              }
+            }
+
+            return -1;
+          };
+
+          // The lines an env: map applies to: its step when the key is on the step's dash line, otherwise the block of the
+          // nearest shallower line (the step or job holding it), or the whole file for the workflow's own env:.
+          const envScope = (lines, index, onDash) => {
+            if (onDash) {
+              return { start: index, end: stepEndFor(lines, index) };
+            }
+
+            const parent = parentIndexFor(lines, index);
+            return parent === -1 ? { start: 0, end: lines.length } : { start: parent, end: stepEndFor(lines, parent) };
+          };
+
+          // The scope of every env: map that switches provenance on, with comments dropped so a commented-out entry does not count.
+          const provenanceEnvScopes = lines =>
+            lines.flatMap((line, index) => {
+              const header = envKey.exec(line);
+              if (header === null) {
+                return [];
+              }
+
+              const entries = [header[2]];
+              for (let next = index + 1; next < lines.length && (!isContent(lines[next]) || indentOf(lines[next]) > header[1].length); next++) {
+                entries.push(lines[next]);
+              }
+
+              const enabled = entries.some(entry => {
+                const setting = provenanceEntry.exec(commentStripper(yamlQuotes)(entry));
+                return setting !== null && enablesProvenance(setting[2]);
+              });
+              return enabled ? [envScope(lines, index, header[1].includes('-'))] : [];
+            });
+
+          // The lines read for an attest reference are YAML uses: keys and their values, not shell, so a comment is a YAML one.
+          const withoutYamlComment = line => commentStripper(yamlQuotes)(line).trimEnd();
+
+          // The step is found from its uses: key: the line itself when the reference follows the key on it, otherwise the
+          // shallower line above when that is a uses: key with its value on the following lines. Anything else, such as a
+          // flow mapping step, is reported, because its if: cannot be read reliably.
+          const attestFindings = (lines, isAction) =>
+            lines.flatMap((line, lineIndex) => {
+              const onUsesLine = attestUses.test(line);
+              if (!onUsesLine && !(isContent(line) && attestReference.test(withoutYamlComment(line)))) {
+                return [];
+              }
+
+              const usesIndex = onUsesLine ? lineIndex : parentIndexFor(lines, lineIndex);
+              if (usesIndex === -1 || (!onUsesLine && !usesKeyAlone.test(withoutYamlComment(lines[usesIndex])))) {
+                return [{ line: lineIndex + 1, message: unreadableAttestMessage }];
+              }
+
+              const start = stepStartFor(lines, usesIndex);
+              if (start === -1) {
+                return [{ line: lineIndex + 1, message: unlocatedAttestMessage }];
+              }
+
+              return guardFindings(lines, start, isAction, lineIndex + 1, unguardedAttestMessage);
+            });
+
+          const commandFindings = (lines, isAction, commands, provenanceScopes) =>
+            commands.flatMap(({ start: lineIndex, parts, open }) => {
+              // Each check matches the whole joined command so a subcommand on a continuation line counts, and runs only from
+              // the command's first line so each command is reported once. The checks run on each command the line chains
+              // separately, so options given to one command never count towards another.
+              const joined = parts.join(' ');
+              // A quote or substitution left open hides where the command's comment starts, so text after it could be a
+              // comment read as options, or options read as quoted text.
+              if (open && invocationCount(joined) > 0) {
+                return [{ line: lineIndex + 1, message: unclosedCommandMessage }];
+              }
+
+              const findings = [];
+              const inProvenanceScope = () => provenanceScopes.some(scope => scope.start <= lineIndex && lineIndex < scope.end);
+              for (const command of shellSegments(joined)) {
+                if (invocationCount(command) > 1) {
+                  findings.push({ line: lineIndex + 1, message: nestedInvocationsMessage });
+                  continue;
+                }
+
+                if (signCommand.test(command)) {
+                  for (const message of signingKeyMessages(command)) {
+                    findings.push({ line: lineIndex + 1, message });
+                  }
+
+                  for (const missing of falseOnlyOptions.filter(entry => !entry.explicitFalse.test(command))) {
+                    findings.push({ line: lineIndex + 1, message: missing.missingMessage });
+                  }
+
+                  for (const reenabled of falseOnlyOptions.filter(entry => entry.notFalse.test(command))) {
+                    findings.push({ line: lineIndex + 1, message: reenablingMessage(reenabled) });
+                  }
+
+                  for (const forbidden of publicServiceOptions.filter(entry => entry.pattern.test(command))) {
+                    findings.push({ line: lineIndex + 1, message: publicServiceMessage(forbidden) });
+                  }
+                }
+
+                if (publishCommand.test(command) && (provenanceOption.test(command) || inProvenanceScope())) {
+                  findings.push(...guardFindings(lines, stepStartFor(lines, lineIndex), isAction, lineIndex + 1, unguardedProvenanceMessage));
+                }
+              }
+
+              return findings;
+            });
+
+          // YAML folds a run: value that spans lines into one shell line unless it is a literal | block: a > block does, and
+          // so does a plain or quoted value that carries on below its key. The line checks above cannot tell where a command
+          // in such a value ends, because a later line can add an option to it and a # can comment out every line after it,
+          // so a signing or publish command anywhere in a value of two or more lines is reported instead.
+          const runKey = /^(\s*-\s+|\s*)run\s*:(.*)$/;
+          const literalHeader = /^(&\S+\s+)?\|[1-9+-]*(\s+#.*)?$/;
+          const foldedRunMessage =
+            'Signing or publish command is in a run: value that YAML folds into one line, so its options cannot be checked; use a literal | block.';
+
+          const foldedRunFindings = lines =>
+            lines.flatMap((line, keyIndex) => {
+              const key = runKey.exec(line);
+              if (key === null || literalHeader.test(key[2].trim())) {
+                return [];
+              }
+
+              // The key line holds part of the value unless it carries only a > header, a comment or nothing.
+              const valueLines = /^([>#]|$)/.test(key[2].trim()) ? [] : [line];
+              for (let next = keyIndex + 1; next < lines.length && (lines[next].trim() === '' || indentOf(lines[next]) > key[1].length); next++) {
+                if (lines[next].trim() !== '') {
+                  valueLines.push(lines[next]);
+                }
+              }
+
+              const value = valueLines.map(shellCommentStripper().strip).join(' ');
+              return valueLines.length > 1 && (signCommand.test(value) || publishCommand.test(value))
+                ? [{ line: keyIndex + 1, message: foldedRunMessage }]
+                : [];
+            });
+
+          // A command given as quoted strings, such as the arguments of an exec.exec, getExecOutput or execFileSync call in
+          // a github-script step, is not shell text, so the checks above never see its options. A step holding a string
+          // that is exactly the binary (or a path ending in it) and one that is exactly a signing or publish subcommand
+          // is reported instead; each pattern needs the same quote at both ends. The step, or the line when no step
+          // holds it, is the scope, since the two strings are often on different lines of one call.
+          // Sort order: alphabetical by binary
+          const scriptedCommands = [
+            {
+              binary: /(["'`])([^"'`\s]*\/)?cosign\1/,
+              subcommand: /(["'`])(sign|attest)(-blob)?\1/,
+              message: 'cosign signing is given as quoted strings, and the check can only read cosign in a run: shell command; sign in a run: step.',
+            },
+            {
+              // yarn publishes through its npm subcommand, so its arguments hold the npm string as well.
+              binary: /(["'`])([^"'`\s]*\/)?p?npm\1/,
+              subcommand: /(["'`])publish\1/,
+              message: 'Publishing through npm is given as quoted strings, and the check can only read one in a run: shell command; publish in a run: step.',
+            },
+          ];
+
+          const scriptedCommandFindings = lines =>
+            lines.flatMap((line, lineIndex) => {
+              const named = isContent(line) ? scriptedCommands.filter(entry => entry.binary.test(line)) : [];
+              if (named.length === 0) {
+                return [];
+              }
+
+              const start = stepStartFor(lines, lineIndex);
+              const scope = start === -1 ? [line] : lines.slice(start, stepEndFor(lines, start)).filter(isContent);
+              return named
+                .filter(entry => scope.some(scopeLine => entry.subcommand.test(scopeLine)))
+                .map(({ message }) => ({ line: lineIndex + 1, message }));
+            });
+
+          // A YAML alias (*name) repeats the node its anchor (&name) marks without repeating its text, so the checks above
+          // never see what it brings into another step. The node is the anchor's line plus every deeper line after it. An
+          // anchor is followed when its node holds an attest reference, a publish command, a provenance env entry or an alias
+          // of another followed anchor, since those depend on the step they end up in; cosign checks read only the command
+          // text, which they already check where it is anchored. Only an alias that is a step's whole uses: value has that
+          // step's guard checked; any other alias of a followed anchor, such as a whole step or a merge key, is reported.
+          const anchorToken = /(?:^|[\s,[{])&([^\s,[\]{}&*]+)/g;
+          const aliasToken = /(?:^|[\s,[{])\*([^\s,[\]{}&*]+)/g;
+          const usesAlias = /^(\s*-\s+|\s*)uses\s*:\s*\*[^\s,[\]{}&*]+$/;
+          const aliasMessage =
+            'YAML alias reuses an attest step, publish command or provenance setting, so the check cannot read it where it is used; write it out in full.';
+
+          const yamlAliasFindings = (lines, isAction, commands) => {
+            // Each line's text as its shell command reads it, so a quote or substitution carried across a continuation hides
+            // a # as the shell does; a line no command spans, such as a comment line, is empty.
+            const content = lines.map(() => '');
+            for (const { start, parts } of commands) {
+              parts.forEach((part, offset) => {
+                content[start + offset] = part;
+              });
+            }
+
+            const names = (text, token) => [...text.matchAll(token)].map(match => match[1]);
+            const anchors = content.flatMap((line, index) => {
+              const lineAnchors = names(line, anchorToken);
+              if (lineAnchors.length === 0) {
+                return [];
+              }
+
+              let end = index + 1;
+              while (end < lines.length && (content[end] === '' || indentOf(lines[end]) > indentOf(lines[index]))) {
+                end++;
+              }
+
+              // Each line's continuation backslash is already gone, so a command split across lines is still found.
+              const node = content.slice(index, end).join('\n');
+              return lineAnchors.map(name => ({ name, node }));
+            });
+
+            const followed = new Set();
+            const reaches = node =>
+              attestReference.test(node) ||
+              publishCommand.test(node) ||
+              provenanceEntry.test(node) ||
+              names(node, aliasToken).some(name => followed.has(name));
+            for (let added = anchors; added.length > 0; ) {
+              added = anchors.filter(anchor => !followed.has(anchor.name) && reaches(anchor.node));
+              added.forEach(anchor => followed.add(anchor.name));
+            }
+
+            return content.flatMap((line, lineIndex) => {
+              if (!names(line, aliasToken).some(name => followed.has(name))) {
+                return [];
+              }
+
+              if (!usesAlias.test(line)) {
+                return [{ line: lineIndex + 1, message: aliasMessage }];
+              }
+
+              const start = stepStartFor(lines, lineIndex);
+              if (start === -1) {
+                return [{ line: lineIndex + 1, message: unlocatedAttestMessage }];
+              }
+
+              return guardFindings(lines, start, isAction, lineIndex + 1, unguardedAttestMessage);
+            });
+          };
+
+          let total = 0;
+          for (const { file, isAction } of listFiles()) {
+            const lines = fs.readFileSync(file, 'utf8').split('\n');
+            const commands = shellCommands(lines);
+            const findings = [
+              ...attestFindings(lines, isAction),
+              ...commandFindings(lines, isAction, commands, provenanceEnvScopes(lines)),
+              ...foldedRunFindings(lines),
+              ...scriptedCommandFindings(lines),
+              ...yamlAliasFindings(lines, isAction, commands),
+            ];
+            for (const finding of findings) {
+              core.error(finding.message, { file, startLine: finding.line });
+              total++;
+            }
+          }
+
+          if (total > 0) {
+            core.setFailed(`❌ Found ${total} attestation or signing finding(s) that could publish private repository metadata.`);
+          } else {
+            core.info('✅ Every attestation, signing and provenance step is limited to public repositories or kept out of public logs.');
+          }
