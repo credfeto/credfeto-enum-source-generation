@@ -1,0 +1,28 @@
+--- # Fail if a repo-visibility value is not 'public' or 'private'
+# Maintain in repo: funfair-server-template
+name: "Check Repo Visibility Valid"
+description: "Fails if repo-visibility is not 'public' or 'private'"
+
+# Composite actions do not enforce required inputs, and a missing or misspelt value would otherwise skip the
+# public-only steps (such as attestation) silently rather than fail the build.
+inputs:
+  repo-visibility:
+    description: "Visibility of the repo to check (public or private)"
+    required: true
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+    - name: "Check repo-visibility is valid"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        REPO_VISIBILITY: "${{inputs.repo-visibility}}"
+      with:
+        script: |
+          // Sort order: alphabetical, ascending, case-insensitive
+          const validVisibilities = ['private', 'public'];
+
+          if (!validVisibilities.includes(process.env.REPO_VISIBILITY)) {
+            core.setFailed("❌ repo-visibility must be 'public' or 'private'");
+          }
