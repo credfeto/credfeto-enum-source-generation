@@ -5,10 +5,10 @@
     <PublishTrimmed>false</PublishTrimmed>
     <SelfContained>false</SelfContained>
   </PropertyGroup>
-  <!-- Native AOT: managed symbols of referenced assemblies are useless next to the native binary, keep them out of the tool package -->
+  <!-- Native AOT: managed symbols (.pdb) and stripped native symbols (.dbg, .dSYM) are useless next to the native binary, keep them out of the tool package -->
   <Target Name="_RemoveManagedSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishAot)' == 'true'">
     <ItemGroup>
-      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb' OR '%(Extension)' == '.dbg' OR '%(Extension)' == '.dSYM'" />
     </ItemGroup>
   </Target>
   <!-- With PublishAot the SDK's default only packs the host RID and silently skips the rest (including 'any'), so every listed RID is requested explicitly -->
