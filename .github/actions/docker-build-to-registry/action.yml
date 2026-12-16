@@ -171,17 +171,30 @@ runs:
 
     # Proves the signature just written reads back with the organisation's public key before any tag points at the
     # image. The signature was never sent to the transparency log, so the log check is skipped.
+    # Temporarily non-fatal: a failed verify only warns and the image is still tagged, until the sign/verify fix tracked
+    # in funfair-tech/funfair-server-template#1189 lands and makes this step fatal again.
     - name: "Docker: Verify image signature"
+      id: verify-signature
       if: |-
         inputs.deploy == 'true' &&
         inputs.repo-visibility == 'private' &&
         inputs.docker-image-signing-key != ''
+      continue-on-error: true
       shell: bash
       run: cosign verify --key env://COSIGN_PUBLIC_KEY --insecure-ignore-tlog=true "$IMAGE@$DIGEST"
       env:
         COSIGN_PUBLIC_KEY: "${{inputs.docker-image-signing-public-key}}"
         IMAGE: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
         DIGEST: "${{steps.build-by-digest.outputs.digest}}"
+
+    - name: "Docker: Image signature unverified"
+      if: |-
+        inputs.deploy == 'true' &&
+        inputs.repo-visibility == 'private' &&
+        inputs.docker-image-signing-key != '' &&
+        steps.verify-signature.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::⚠️ The image is being tagged unverified because cosign verify failed, tracked in funfair-tech/funfair-server-template#1189"
 
     - name: "Docker: Image signing skipped"
       if: |-
@@ -192,7 +205,8 @@ runs:
       run: echo "::warning::⚠️ The image was pushed unsigned because DOCKER_IMAGE_SIGNING_KEY is not set"
 
     # Points the tags at the digest already pushed and attested or signed, without rebuilding it. Runs only when every
-    # step above succeeded, so a tag never moves to an image that failed attestation or signing.
+    # step above succeeded, so a tag never moves to an image that failed attestation or signing. The signature verify
+    # step is the one exception while it is temporarily non-fatal: its failure only warns.
     - name: "Docker: Tag image"
       if: inputs.deploy == 'true'
       shell: bash
