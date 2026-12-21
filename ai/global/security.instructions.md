@@ -12,6 +12,15 @@
 - Refer to local AI instructions for the project-specific secrets management approach.
 - Never read or print secret-bearing files (`.env`, `.database`, `.claude/`) and write repo searches to exclude them; see [Exclude Secret-Bearing Files From Repo Searches](tool-preferences.instructions.md#exclude-secret-bearing-files-from-repo-searches-mandatory).
 
+## Keep Secrets Out of AI Reach (MANDATORY)
+
+Agents with shell or API access read configuration, environment files and logs as a matter of course, so a secret they can read is a secret they can leak. Design every feature that handles a secret so that no AI agent can obtain its plaintext through the filesystem or any API it can call.
+
+- Where only a check is needed (a bearer token, API key or password that a client presents), store only a hash of it and compare hashes in constant time. Use SHA-256 for long random tokens and a slow password hash (bcrypt or Argon2) for human-chosen passwords. Never store the usable secret, not even in a secrets file or rendered configuration.
+- Generate a secret on the human's own machine and give the plaintext only to the client that presents it; the service side receives only the hash.
+- When raising an issue or reviewing a change, flag any design that keeps a usable secret where a hash would do, and say which hash-only alternative fits.
+- Raise a security issue on the repository (labelled `Security`) for any design in which an agent could obtain a secret's plaintext, for example from a configuration file, an environment file, a log, a dump of rendered configuration or an admin API. Describe where the secret is exposed; never include its value.
+
 ## Reporting Security Bugs Found by Agents
 
 - Raise a security bug an agent finds as an ordinary public GitHub issue; it never needs a private-disclosure route, because anything an AI can find is effectively public already.
