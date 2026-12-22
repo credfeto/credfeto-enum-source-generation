@@ -1,0 +1,40 @@
+--- # Lint the given Python files with flake8
+# Maintain in repo: funfair-server-template
+name: "Lint: flake8"
+description: >-
+  Installs a pinned flake8 from PyPI into a virtual environment and lints the given Python files. Needs Python from an
+  earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the Python files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: pypi:flake8
+  version:
+    description: "flake8 version to install from PyPI"
+    required: false
+    default: "7.5.0"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Install flake8"
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/lint-flake8/venv"
+        "$RUNNER_TEMP/lint-flake8/venv/bin/pip" install --quiet --disable-pip-version-check "flake8==$VERSION"
+        echo "ℹ️ Installed flake8 $("$RUNNER_TEMP/lint-flake8/venv/bin/flake8" --version)"
+      env:
+        VERSION: "${{inputs.version}}"
+
+    - name: "Run flake8"
+      shell: bash
+      run: xargs -0 -r -a "$FILES" -- "$RUNNER_TEMP/lint-flake8/venv/bin/flake8" --
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove flake8"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-flake8"
