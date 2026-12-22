@@ -48,6 +48,7 @@ outputs:
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Create Pull Request"
       id: create
