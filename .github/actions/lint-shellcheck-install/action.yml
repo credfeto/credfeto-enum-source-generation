@@ -1,0 +1,57 @@
+--- # Install the pinned shellcheck-py package into a virtual environment under the runner's temporary folder
+# Maintain in repo: funfair-server-template
+name: "Lint: install ShellCheck"
+description: >-
+  Installs pinned ShellCheck (shellcheck-py) from PyPI into a virtual environment in a folder under the runner's
+  temporary folder. It holds the only pin of shellcheck-py, which lint-actionlint and lint-shellcheck install through
+  it. The caller removes the folder when it ends. Needs Python from an earlier python-install step (or a runner that has
+  it)
+
+inputs:
+  folder:
+    description: >-
+      Name of the folder under the runner's temporary folder to create the virtual environment in: lower-case letters
+      and hyphens only, so it cannot leave the temporary folder
+    required: true
+  # version-source: pypi:shellcheck-py
+  version:
+    description: "shellcheck-py version to install from PyPI (the ShellCheck version plus a packaging suffix)"
+    required: false
+    default: "0.12.0.1"
+
+outputs:
+  directory:
+    description: "Absolute path of the folder, which holds the virtual environment and any files the caller adds beside it"
+    value: "${{steps.install.outputs.directory}}"
+  shellcheck:
+    description: "Absolute path of the installed shellcheck"
+    value: "${{steps.install.outputs.shellcheck}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The folder name becomes part of a path, so it must be a bare name. The paths are output from here, as the shell
+    # sees $RUNNER_TEMP, so the caller's later steps use the same ShellCheck this step installed.
+    - name: "Install ShellCheck"
+      id: install
+      shell: bash
+      run: |
+        case "$FOLDER" in
+          "" | -* | *[!a-z-]*)
+            echo "::error::❌ The folder must be a bare name of lower-case letters and hyphens"
+            exit 1
+            ;;
+        esac
+
+        directory="$RUNNER_TEMP/$FOLDER"
+        python -m venv "$directory/venv"
+        "$directory/venv/bin/pip" install --quiet --disable-pip-version-check "shellcheck-py==$VERSION"
+        "$directory/venv/bin/shellcheck" --version
+
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        echo "shellcheck=$directory/venv/bin/shellcheck" >> "$GITHUB_OUTPUT"
+        echo "ℹ️ Installed shellcheck-py $VERSION"
+      env:
+        FOLDER: "${{inputs.folder}}"
+        VERSION: "${{inputs.version}}"
