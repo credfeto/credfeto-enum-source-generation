@@ -16,6 +16,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "Install Dotnet code analysis overrides tool"
       uses: ./.github/actions/dotnet-tool
