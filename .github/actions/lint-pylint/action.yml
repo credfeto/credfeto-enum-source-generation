@@ -13,7 +13,7 @@ inputs:
   version:
     description: "Pylint version to install from PyPI"
     required: false
-    default: "4.2.0"
+    default: "4.2.1"
 
 runs:
   using: composite
