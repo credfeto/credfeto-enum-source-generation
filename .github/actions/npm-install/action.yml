@@ -1,0 +1,133 @@
+--- # Install Node and configure npm job-wide
+# Maintain in repo: funfair-server-template
+name: "Install npm"
+description: "Install Node and configure npm's registry, retries and certificate for the rest of the job"
+inputs:
+  # NODE
+  check-latest:
+    description: "Whether to check for the latest Node release matching the requested version instead of using a cached one"
+    required: false
+    default: "false"
+  node-version:
+    description: "Node version to install; ignored when node-version-file is given"
+    required: false
+    default: "24"
+  node-version-file:
+    description: "File (for example .nvmrc) holding the Node version to install; empty uses node-version"
+    required: false
+    default: ""
+
+  # NPM
+  npm-cache-cert:
+    description: "PEM certificate of the registry in npm-registry, when that certificate is not publicly trusted; ignored when npm-registry is empty"
+    required: false
+    default: ""
+  npm-registry:
+    description: >-
+      http(s) URL of the npm registry to install from (only on a self-hosted runner); empty, or any other runner, uses
+      the public registry https://registry.npmjs.org/
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+
+    - name: "Setup Node"
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        # setup-node uses node-version over node-version-file when both are given, so it is cleared when a file is given
+        node-version: "${{inputs.node-version-file == '' && inputs.node-version || ''}}"
+        node-version-file: "${{inputs.node-version-file}}"
+        check-latest: "${{inputs.check-latest}}"
+        package-manager-cache: false
+
+    # Only a self-hosted runner can reach the internal npm registry, so elsewhere (and when no registry is given) npm is
+    # pointed at the public registry explicitly, in case the runner's npm configuration names another one. npm reads its
+    # NPM_CONFIG_* environment variables in every later step of the job, and they also override an .npmrc in the
+    # repository.
+    # NPM_CONFIG_CAFILE replaces every certificate npm trusts, and overrides any ca or cafile in the runner's npm
+    # configuration, so it is set to the given certificate only when a registry is given as well, because every request
+    # then goes to that registry. Without both, any certificate is removed so npm keeps its default trust store, and a
+    # request to the public registry is never checked against the internal certificate alone:
+    # - NPM_CONFIG_CAFILE and NPM_CONFIG_CA (and their lower-case spellings) are set to empty, which npm ignores,
+    #   replacing any value an earlier step in the job exported;
+    # - the certificate file this action writes is deleted;
+    # - any cafile or ca in the runner's user npmrc is deleted, because the old npm build action wrote one there with
+    #   npm config set cafile. This is best-effort: a failure only warns. The global npmrc and the repository's .npmrc
+    #   are left alone.
+    # NODE_EXTRA_CA_CERTS is not used, because npm ignored it on the self-hosted runners.
+    - name: "Configure npm"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        NPM_CACHE_CERT: "${{inputs.npm-cache-cert}}"
+        NPM_REGISTRY: "${{inputs.npm-registry}}"
+        RUNNER_ENVIRONMENT: "${{runner.environment}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const registry = process.env.NPM_REGISTRY;
+          const certificate = process.env.NPM_CACHE_CERT;
+          const cafile = path.join(process.env.RUNNER_TEMP, 'npm-install', 'npm-ca.crt');
+
+          // Removes any certificate set earlier: in the job's environment, this action's file and the runner's user npmrc
+          const removeCertificate = async () => {
+            // npm reads its environment variables case-insensitively, so both spellings are cleared
+            // Sort order: alphabetical, ascending, case-insensitive
+            const names = ['npm_config_ca', 'NPM_CONFIG_CA', 'npm_config_cafile', 'NPM_CONFIG_CAFILE'];
+            for (const name of names) {
+              core.exportVariable(name, '');
+            }
+
+            fs.rmSync(cafile, { force: true });
+
+            // Best-effort cleanup of a certificate an older version left in the user npmrc; it never fails the build
+            // Sort order: alphabetical, ascending, case-insensitive
+            for (const key of ['ca', 'cafile']) {
+              const exitCode = await exec.exec('npm', ['config', 'delete', key, '--location=user'], { ignoreReturnCode: true });
+              if (exitCode !== 0) {
+                core.warning(`⚠️ npm config delete ${key} --location=user exited with code ${exitCode}`);
+              }
+            }
+          };
+
+          const runnerExcluded = process.env.RUNNER_ENVIRONMENT !== 'self-hosted';
+          if (runnerExcluded || registry === '') {
+            core.exportVariable('NPM_CONFIG_REGISTRY', 'https://registry.npmjs.org/');
+            await removeCertificate();
+            core.info('ℹ️ npm configured to install from the public registry, with its default certificates');
+            return;
+          }
+
+          // Whitespace (including newlines), double quotes and backslashes could change the meaning of npm's configuration
+          if (!/^https?:\/\/[^\s"\\]+$/.test(registry)) {
+            core.setFailed('❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes');
+            return;
+          }
+
+          // Sort order: alphabetical, ascending, case-insensitive
+          const environment = [
+            ['NPM_CONFIG_FETCH_RETRIES', '3'],
+            ['NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT', '90000'],
+            ['NPM_CONFIG_FETCH_RETRY_MINTIMEOUT', '15000'],
+            ['NPM_CONFIG_REGISTRY', registry],
+          ];
+
+          for (const [name, value] of environment) {
+            core.exportVariable(name, value);
+          }
+
+          if (certificate === '') {
+            await removeCertificate();
+            core.info('✅ npm configured to install from the given registry, with its default certificates');
+            return;
+          }
+
+          // The file holds only the given certificate, because npm then trusts nothing else
+          fs.mkdirSync(path.dirname(cafile), { recursive: true });
+          fs.writeFileSync(cafile, `${certificate}\n`);
+          core.exportVariable('NPM_CONFIG_CAFILE', cafile);
+          core.info('✅ npm configured to install from the given registry, trusting only the given certificate');
