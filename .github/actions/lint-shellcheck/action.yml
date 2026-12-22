@@ -1,0 +1,53 @@
+--- # Lint the given shell scripts with ShellCheck
+# Maintain in repo: funfair-server-template
+name: "Lint: ShellCheck"
+description: >-
+  Installs the pinned ShellCheck (shellcheck-py) through the shared lint-shellcheck-install action and lints the given
+  shell scripts through the shared run-shellcheck-wrapper action, one shellcheck process per file under the global
+  run-shellcheck script's memory and time caps. Needs Python from an earlier python-install step (or a runner that has
+  it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the shell scripts to lint, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The shared action holds the only pin of shellcheck-py, and outputs its paths as the shell sees $RUNNER_TEMP, so
+    # the wrapper is given the same ShellCheck it installed.
+    - name: "Install ShellCheck"
+      id: install
+      uses: ./.github/actions/lint-shellcheck-install
+      with:
+        folder: "lint-shellcheck"
+
+    # The wrapper goes under this action's own folder, so the remove step below deletes it with the venv.
+    - name: "Write run-shellcheck"
+      id: run-shellcheck
+      uses: ./.github/actions/run-shellcheck-wrapper
+      with:
+        directory: "${{steps.install.outputs.directory}}/bin"
+        shellcheck: "${{steps.install.outputs.shellcheck}}"
+
+    # -x and --check-sourced report findings in sourced files; --source-path=SCRIPTDIR resolves a relative source from the
+    # script's own folder, matching the global pre-commit hook. The wrapper gives each file its own shellcheck process
+    # under the global run-shellcheck script's memory and time caps (SHELLCHECK_MEMORY_LIMIT_BYTES and
+    # SHELLCHECK_TIMEOUT_SECONDS), so a pathological file fails its own check instead of exhausting the runner's memory.
+    # It is called once rather than through xargs, which would turn its exit 1 (findings) and 2 (a file that was not
+    # checked) into 123.
+    - name: "Run ShellCheck"
+      shell: bash
+      run: |
+        mapfile -d '' -t scripts < "$FILES"
+        "$RUN_SHELLCHECK" -x --check-sourced --source-path=SCRIPTDIR -- "${scripts[@]}"
+      env:
+        FILES: "${{inputs.files}}"
+        RUN_SHELLCHECK: "${{steps.run-shellcheck.outputs.path}}"
+
+    - name: "Remove ShellCheck"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-shellcheck"
