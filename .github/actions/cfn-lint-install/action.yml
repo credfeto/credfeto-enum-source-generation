@@ -1,0 +1,53 @@
+--- # Install the pinned cfn-lint package into a virtual environment under the runner's temporary folder
+# Maintain in repo: funfair-server-template
+name: "Install cfn-lint"
+description: >-
+  Installs pinned cfn-lint from PyPI into a virtual environment at a path under the runner's temporary folder. It holds
+  the only pin of cfn-lint, which cfn-lint and lint-cfn-lint install through it. The caller removes the virtual
+  environment when it ends. Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  venv:
+    description: >-
+      Path of the virtual environment, relative to the runner's temporary folder: one or more names of lower-case
+      letters, digits and hyphens, separated by single slashes, none starting with a hyphen, so it cannot leave the
+      temporary folder
+    required: true
+  # version-source: pypi:cfn-lint
+  version:
+    description: "cfn-lint version to install from PyPI"
+    required: false
+    default: "1.64.0"
+
+outputs:
+  path:
+    description: "Absolute path of the installed cfn-lint"
+    value: "${{steps.install.outputs.path}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The path is joined to the temporary folder, so it must be relative, with no empty, dot or option-like part that
+    # could move it elsewhere.
+    - name: "Install cfn-lint"
+      id: install
+      shell: bash
+      run: |
+        case "$VENV" in
+          "" | /* | */ | *//* | -* | */-* | *[!a-z0-9/-]*)
+            echo "::error::❌ The venv must be a relative path of lower-case letters, digits, hyphens and single slashes"
+            exit 1
+            ;;
+        esac
+
+        bin="$RUNNER_TEMP/$VENV/bin"
+        python -m venv "$RUNNER_TEMP/$VENV"
+        "$bin/pip" install --quiet --disable-pip-version-check "cfn-lint==$VERSION"
+        "$bin/cfn-lint" --version
+
+        echo "path=$bin/cfn-lint" >> "$GITHUB_OUTPUT"
+        echo "ℹ️ Installed cfn-lint $VERSION"
+      env:
+        VENV: "${{inputs.venv}}"
+        VERSION: "${{inputs.version}}"
