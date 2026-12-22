@@ -35,6 +35,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "Resolve dotnet SDK versions"
