@@ -35,6 +35,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "Check node file"
       id: node_files
@@ -58,21 +59,16 @@ runs:
 
           core.setOutput('NVMRC_EXIST', exists ? 'true' : 'false');
 
-    - name: "NPM: Setup Node.js (from nvm)"
-      if: steps.node_files.outputs.NVMRC_EXIST == 'true'
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+    # The registry comes only from the npm cache and is applied only on a self-hosted runner. A certificate is used only
+    # with a registry, so it never replaces npm's trust store for the public registry.
+    - name: "NPM: Install Node and configure npm"
+      uses: ./.github/actions/npm-install
       with:
-        node-version-file: ".nvmrc"
-        check-latest: false
-        package-manager-cache: false
-
-    - name: "NPM: Setup Node.js (node version)"
-      if: steps.node_files.outputs.NVMRC_EXIST == 'false'
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
+        check-latest: "${{steps.node_files.outputs.NVMRC_EXIST != 'true'}}"
         node-version: "22"
-        check-latest: true
-        package-manager-cache: false
+        node-version-file: "${{steps.node_files.outputs.NVMRC_EXIST == 'true' && '.nvmrc' || ''}}"
+        npm-cache-cert: "${{inputs.npm-cache-cert}}"
+        npm-registry: "${{inputs.npm-registry}}"
 
     ####################################################################################################################
     # DO NOT USE NPM CACHE...  As it is SLOWER than pulling the packages down npm!
@@ -90,12 +86,6 @@ runs:
     #        key: ${{runner.os}}-node-${{hashFiles('**/package-lock.json')}}
     #        restore-keys: |
     #          ${{runner.os}}-node-
-    #    - name: "Npm Cache Status"
-    #      uses: actions/github-script@v9.0.0
-    #      with:
-    #        script: |
-    #          core.info('Cache Hit: \u001b[38;5;6m$${{steps.npm-cache.outputs.cache-hit}}');
-    #          core.notice('Cache Hit: ${{steps.npm-cache.outputs.cache-hit}}');
     ####################################################################################################################
 
     - name: "Npm: Detect package-lock location"
@@ -136,22 +126,12 @@ runs:
         NPM_REGISTRY: "${{inputs.npm-registry}}"
         NPM_CACHE_CERT: "${{inputs.npm-cache-cert}}"
 
+    # npm-install sets the same retries only on a self-hosted runner with a registry, but the build always uses them, with quiet
+    # logs, whatever the runner and registry.
     - name: "Npm: Config"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-      env:
-        NPM_REGISTRY: "${{inputs.npm-registry}}"
       with:
         script: |
-          const registry = process.env.NPM_REGISTRY;
-          if (/[\r\n]/.test(registry)) {
-            core.setFailed('❌ npm-registry must not contain newlines');
-            return;
-          }
-
-          if (registry !== '') {
-            core.exportVariable('NPM_CONFIG_REGISTRY', registry);
-          }
-
           // Sort order: order the settings were previously written in
           const settings = [
             ['NPM_CONFIG_LOGLEVEL', 'error'],
@@ -163,69 +143,12 @@ runs:
             core.exportVariable(name, value);
           }
 
-    - name: "Npm: Local Cert"
-      if: inputs.npm-cache-cert != ''
-      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-      env:
-        NPM_CACHE_CERT: "${{inputs.npm-cache-cert}}"
-      with:
-        script: |
-          const fs = require('node:fs');
-          const path = require('node:path');
-
-          // mkdtemp gives a unique, owner-only directory, matching the uniqueness mktemp gave the file.
-          const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'npm-ca-'));
-          const file = path.join(dir, 'npm-ca.crt');
-
-          // echo appended a trailing newline; keep it so the PEM file ends the same way.
-          fs.writeFileSync(file, `${process.env.NPM_CACHE_CERT}\n`);
-
-          core.exportVariable('NPM_CONFIG_CAFILE', file);
-
     - name: "Npm: Clear node modules"
       shell: bash
       run: rm -rf "$GITHUB_WORKSPACE/node_modules"
 
-    - name: "NPM: Force registry before restore"
-      if: inputs.npm-registry != ''
-      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-      env:
-        NPM_REGISTRY: "${{inputs.npm-registry}}"
-        WORK_DIR: "${{steps.build_context.outputs.WORK_DIR}}"
-      with:
-        script: |
-          const fs = require('node:fs');
-          const path = require('node:path');
-
-          // The registry is written into JSON string values, so reject anything that could break out of one.
-          const registryPattern = /^https?:\/\/[^\s"\\]+$/;
-          const npmRegistry = process.env.NPM_REGISTRY;
-          if (!registryPattern.test(npmRegistry)) {
-            core.setFailed('❌ npm-registry must be an http(s) URL without whitespace, double quotes or backslashes');
-            return;
-          }
-
-          // Each replaced prefix ends in exactly one '/', so the registry must too, or the
-          // rewritten URLs would lose their separator or gain a doubled one.
-          const registry = `${npmRegistry.replace(/\/+$/, '')}/`;
-
-          // Sort order: order the prefixes were previously replaced in
-          const prefixes = [
-            'https://registry.npmjs.org/',
-            'http://npm.local:5554/',
-            'https://npm.local:5555/',
-          ];
-
-          const lockFile = path.join(process.env.WORK_DIR, 'package-lock.json');
-          // split/join replaces literally, so no character in the registry is treated as special.
-          const content = prefixes.reduce(
-            (text, prefix) => text.split(prefix).join(registry),
-            fs.readFileSync(lockFile, 'utf8'));
-
-          fs.writeFileSync(lockFile, content);
-
 # Note that NPM will gladly tell you to add --use-system-ca to use the certs in the system store
-# but it doesn't actually work...  So instead we have to point NPM_CONFIG_CAFILE at the cert above
+# but it doesn't actually work...  So instead npm-install points NPM_CONFIG_CAFILE at the cert
 # --use-system-ca is a deprecated setting!
     - name: "NPM: Install dependencies"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -245,7 +168,7 @@ runs:
             '--no-fund',
             '--no-audit',
             '--no-progress',
-            ...(registry !== '' ? ['--prefer-offline', `--registry=${registry}`] : []),
+            ...(registry !== '' ? ['--prefer-offline'] : []),
           ];
 
           try {
