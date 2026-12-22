@@ -1,0 +1,19 @@
+--- # Install Python
+# Maintain in repo: funfair-server-template
+name: "Install Python"
+description: "Install Python for the rest of the job"
+inputs:
+  python-version:
+    description: "Python version to install"
+    required: false
+    default: "3.13"
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+
+    - name: "Setup Python"
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "${{inputs.python-version}}"
