@@ -31,6 +31,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "Install Sleet package management tool"
