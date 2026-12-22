@@ -29,8 +29,9 @@ inputs:
     description: "Password to unlock NPM_PACKAGE_STORE_SIGNING_WALLET"
     required: false
   npm-registry:
-    description: "The NPM Registry to use"
-    required: true
+    description: "The NPM Registry to use; empty uses the public registry https://registry.npmjs.org/"
+    required: false
+    default: ""
   npm-cache-cert:
     description: "The NPM Registry cert"
     required: false
@@ -227,6 +228,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "Check production-build is valid"
@@ -648,7 +650,6 @@ runs:
         sleet-config: "${{inputs.sleet-config}}"
         sleet-feed: "${{inputs.sleet-feed}}"
         repo-visibility: "${{steps.repo-visibility.outputs.value}}"
-        github-token: "${{inputs.github-token}}"
         project-to-publish: "${{steps.docker_image.outputs.project-to-publish}}"
         dotnet-docker-platform: "${{steps.docker_image.outputs.docker-platform}}"
         slow-test-threshold-seconds: "${{inputs.slow-test-threshold-seconds}}"
@@ -664,10 +665,12 @@ runs:
     - name: "Merge Roslyn analyzer SARIF files"
       # Each project's ErrorLog writes its own file (a shared path would have each project's
       # compile overwrite the last), so merge them into one before upload: code scanning
-      # rejects a directory upload containing multiple files from the same tool.
+      # rejects a directory upload containing multiple files from the same tool. Runs only once
+      # Check Build Tools Requirements has succeeded, because the results folder is created before it.
       if: |-
         !cancelled() &&
-        steps.check_files.outputs.DOTNET_EXIST == 'true'
+        steps.check_files.outputs.DOTNET_EXIST == 'true' &&
+        steps.build_tools.outcome == 'success'
       uses: ./.github/actions/sarif-merge
       with:
         glob: "*.sarif"
@@ -675,9 +678,12 @@ runs:
         output: "DotNet.sarif"
 
     - name: "Summarise Roslyn analyzer findings"
+      # Runs only once Check Build Tools Requirements has succeeded, because the results folder is created
+      # before it and sarif-summary fails when the folder is missing, which would add a second, misleading error.
       if: |-
         !cancelled() &&
-        steps.check_files.outputs.DOTNET_EXIST == 'true'
+        steps.check_files.outputs.DOTNET_EXIST == 'true' &&
+        steps.build_tools.outcome == 'success'
       uses: ./.github/actions/sarif-summary
       with:
         title: "Roslyn analyzer findings"
@@ -893,7 +899,13 @@ runs:
     ############################################################################################################
     # Upload Sarif files to GitHub
     ############################################################################################################
+    # Upload the SARIF results even when the SBOM scan or the build fails, so the findings still reach code scanning,
+    # but only once the results folder and the repo visibility exist (both are set before Check Build Tools
+    # Requirements), so an earlier failure does not add a second, misleading error.
     - name: "Upload SARIF file for diagnostics"
+      if: |-
+        !cancelled() &&
+        steps.build_tools.outcome == 'success'
       uses: ./.github/actions/sarif
       with:
         repo-visibility: "${{steps.repo-visibility.outputs.value}}"
