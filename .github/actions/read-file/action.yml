@@ -15,6 +15,7 @@ outputs:
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Read File"
       id: read-file
