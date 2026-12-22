@@ -1,0 +1,67 @@
+--- # Scan the repository's dependency lock files for vulnerabilities with Trivy
+# Maintain in repo: funfair-server-template
+name: "Lint: Trivy"
+description: >-
+  Installs a pinned Trivy release binary, verified against SHA-256 inputs, and scans the working folder for HIGH and
+  CRITICAL dependency vulnerabilities
+
+inputs:
+  # version-source: github-release:aquasecurity/trivy
+  version:
+    description: "Trivy release version to install, without the leading v"
+    required: false
+    default: "0.77.0"
+  # version-checksum: version asset=trivy_{version}_Linux-ARM64.tar.gz
+  sha256-aarch64:
+    description: "SHA-256 of the trivy_<version>_Linux-ARM64.tar.gz release asset for version"
+    required: false
+    default: "fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+  # version-checksum: version asset=trivy_{version}_Linux-64bit.tar.gz
+  sha256-x86_64:
+    description: "SHA-256 of the trivy_<version>_Linux-64bit.tar.gz release asset for version"
+    required: false
+    default: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Each asset's SHA-256 is pinned as an input, which linter-versions.yml refreshes whenever it bumps the version, so a
+    # release whose assets were replaced after pinning fails here. The asset names match the version-checksum
+    # annotations above, and the archive holds the trivy binary at its root.
+    - name: "Install Trivy"
+      uses: ./.github/actions/install-release-binary
+      with:
+        repository: "aquasecurity/trivy"
+        version: "${{inputs.version}}"
+        asset-aarch64: "trivy_{version}_Linux-ARM64.tar.gz"
+        asset-x86_64: "trivy_{version}_Linux-64bit.tar.gz"
+        sha256-aarch64: "${{inputs.sha256-aarch64}}"
+        sha256-x86_64: "${{inputs.sha256-x86_64}}"
+        archive: "tar.gz"
+        binary: "trivy"
+        folder: "lint-trivy"
+
+    - name: "Show Trivy version"
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/lint-trivy/bin/trivy" --version
+
+    # The same command as the global pre-commit hook, which scans the whole working folder rather than a file list
+    # because trivy fs takes a directory, and reads the repository's trivy.yaml from the working folder, as the hook
+    # does. Trivy downloads its vulnerability database from its default OCI repositories into a cache under the install
+    # folder rather than the runner user's home, so the Remove step deletes it and a self-hosted runner keeps nothing.
+    # The shared trivy.yaml sets format json and output result.json for local use, so a finding would fail the job with
+    # an empty log and its report in a file nothing uploads; the command-line --format table and --output "" (an empty
+    # output writes to standard output) take precedence over the file and print the findings in the job log. --quiet
+    # hides only the progress bar and log lines, not the report.
+    - name: "Run Trivy"
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/lint-trivy/bin/trivy" fs --cache-dir "$RUNNER_TEMP/lint-trivy/cache" \
+          --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format table --output "" --quiet .
+
+    - name: "Remove Trivy"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-trivy"
