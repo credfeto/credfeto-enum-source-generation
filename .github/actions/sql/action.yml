@@ -7,11 +7,6 @@ inputs:
     description: "Folder where SQL Files live"
     required: true
 
-  # GITHUB
-  github-token:
-    description: "Github Token"
-    required: true
-
   # DOTNET TOOLS (empty installs the latest version)
   # Sort order: alphabetical, ascending, case-insensitive
   dotnet-tool-tsqllint-version:
@@ -20,6 +15,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "SQL: Install TSQLLint"
       uses: ./.github/actions/dotnet-tool
@@ -36,8 +32,28 @@ runs:
         single-argument: "true"
         working-directory: "${{github.workspace}}"
 
+    # Every non-ignored *.sql file is linted, tracked or not, except those in generated bin and obj folders.
+    - name: "SQL: Select SQL Files"
+      id: sql-files
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/sql"
+        files="$(mktemp "$RUNNER_TEMP/sql/files.XXXXXXXXXX")"
+        git ls-files -z --cached --others --exclude-standard -- \
+          ':(glob,icase)**/*.sql' ':(exclude,glob,icase)**/bin/**' ':(exclude,glob,icase)**/obj/**' > "$files"
+        count="$(tr -cd '\0' < "$files" | wc -c)"
+        echo "ℹ️ $count SQL file(s) to lint"
+        {
+          echo "count=$count"
+          echo "files=$files"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: "SQL: Install Python"
+      if: steps.sql-files.outputs.count != '0'
+      uses: ./.github/actions/python-install
+
     - name: "SQL: Lint SQL Files (SQLFluff)"
-      uses: ./.github/actions/super-linter
+      if: steps.sql-files.outputs.count != '0'
+      uses: ./.github/actions/lint-sqlfluff
       with:
-        mode: "sql"
-        github-token: "${{inputs.github-token}}"
+        files: "${{steps.sql-files.outputs.files}}"
