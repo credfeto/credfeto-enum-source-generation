@@ -1,0 +1,622 @@
+--- # Create a new branch bumping the pinned linter versions in the composite actions to their latest stable releases
+# Maintain in repo: funfair-server-template
+#
+# Every composite action input that pins a tool version carries a comment on the line directly above it, in the form
+#   # version-source: <kind>:<identifier>
+# where <kind> is one of:
+#   github-release:<owner>/<repo>               latest GitHub release tag, without a leading v
+#   github-tag:<owner>/<repo>[:<tag-prefix>]    highest stable X.Y.Z tag after removing the prefix (for example go)
+#   go-module:<module path>                     Go module proxy @latest, without the leading v
+#   npm:<package>                               npm dist-tags latest
+#   npm-peer:<package>:fits:<input>             newest stable <package> inside the peer range the npm package pinned by
+#                                               <input> (an npm: input in the same action) declares for <package>
+#   pypi:<package>                              highest PyPI release that is X.Y[.Z[.W]] with at least one file not yanked
+# The input's default must be a quoted version on its own "default:" line. This workflow reads every annotated input in
+# .github/actions/*/action.yml, so a new tool or input needs only the comment, not a change here. Inputs without the
+# comment are never touched. npm-peer inputs are resolved after the other inputs of the same action, against the version
+# their <input> was just bumped to; when an npm-peer input fails, its <input> and every npm-peer input on that <input>
+# are reported and left at their current versions, so a constrained group is never written out of step. Peer ranges
+# may use ^, ~, >=, >, <=, <, = or bare versions, x and * wildcards, spaces (and) and || (or). A range that cannot be
+# parsed (other syntax or an empty || branch), or whose newest release is lower than the pinned version, fails that
+# input: it is reported and not bumped, and never downgraded.
+#
+# A SHA-256 input for a github-release asset is linked to its version input with a comment on the line directly above it:
+#   # version-checksum: <version input name> asset=<asset file name, where {version} is replaced by the new version>
+# Its default must be a quoted 64-character lower-case hex SHA-256. When the version input is bumped, each linked asset's
+# SHA-256 is taken from the digest GitHub records for it in the release the lookup found, or, when that digest is missing
+# or not a valid SHA-256, from downloading and hashing the asset, and is written in the same commit; if an asset is
+# missing or a download or hash fails, that version is not bumped and the failure is reported.
+name: "Repo: Update linter versions to latest released versions"
+on:
+  push:
+    # Sort order: alphabetical, ascending, case-insensitive
+    branches:
+      - "main"
+    # Sort order: this workflow first, then actions alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/workflows/linter-versions.yml"
+      - ".github/actions/cfn-lint-install/**"
+      - ".github/actions/commit/**"
+      - ".github/actions/filter-file-types/**"
+      - ".github/actions/lint-*/**"
+  # Sort order: alphabetical, ascending, case-insensitive
+  schedule:
+    - cron: "45 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: false
+
+jobs:
+  repo-info:
+    runs-on: &maintenance-runner >-
+      ${{startsWith(vars.MAINTENANCE_ENVIRONMENT, '[')
+      && fromJSON(vars.MAINTENANCE_ENVIRONMENT)
+      || vars.MAINTENANCE_ENVIRONMENT
+      || 'ubuntu-latest'}}
+
+    permissions:
+      contents: read
+
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+
+    # Sort order: execution order
+    steps:
+      - &initialise-workspace
+        name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - &set-active-environment
+        name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  bump-linter-versions:
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *maintenance-runner
+
+    permissions:
+      contents: write
+
+    # Sort order: execution order
+    steps:
+      - name: "Check Required Secrets"
+        shell: bash
+        run: |
+          if [ -z "${SOURCE_PUSH_TOKEN}" ]; then
+            echo "::error::❌ SOURCE_PUSH_TOKEN is required but not set"
+            exit 1
+          fi
+        env:
+          SOURCE_PUSH_TOKEN: "${{secrets.SOURCE_PUSH_TOKEN}}"
+
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 0
+          token: "${{secrets.SOURCE_PUSH_TOKEN}}"
+          persist-credentials: true
+
+      - name: "Bump linter versions"
+        id: bump
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const crypto = require('node:crypto');
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            const actionsFolder = path.join(process.env.GITHUB_WORKSPACE, '.github', 'actions');
+            // A stable version: two to four dot-separated numbers, with no pre-release or build suffix.
+            const versionPattern = /^[0-9]+(\.[0-9]+){1,3}$/;
+            const annotationPattern = /^ {2}# version-source: ([a-z-]+):(\S+)$/;
+            const checksumPattern = /^ {2}# version-checksum: ([A-Za-z0-9_-]+) asset=([A-Za-z0-9._{}-]+)$/;
+            const sha256Pattern = /^[0-9a-f]{64}$/;
+            const digestPattern = /^sha256:([0-9a-f]{64})$/;
+            const inputPattern = /^ {2}([A-Za-z0-9_-]+):$/;
+            const defaultPattern = /^( {4}default: )"([^"]*)"$/;
+            // One attempt plus four retries, each capped at 60 seconds, all within 300 seconds per lookup.
+            const attempts = 5;
+            const requestTimeout = 60000;
+            const lookupDeadline = 300000;
+
+            const retry = async (description, operation) => {
+              const deadline = Date.now() + lookupDeadline;
+              let lastError = new Error('no attempt was made');
+              for (let attempt = 1; attempt <= attempts && Date.now() < deadline; attempt++) {
+                try {
+                  return await operation();
+                } catch (error) {
+                  lastError = error;
+                  core.info(`⚠️ Attempt ${attempt} to read ${description} failed: ${error.message}`);
+                }
+              }
+
+              throw lastError;
+            };
+
+            const fetchWithRetry = (description, url, headers, readBody) =>
+              retry(description, async () => {
+                const requestHeaders = { ...headers, 'User-Agent': 'linter-version-bump (GitHub Actions)' };
+                const response = await fetch(url, { headers: requestHeaders, signal: AbortSignal.timeout(requestTimeout) });
+                if (!response.ok) {
+                  throw new Error(`HTTP ${response.status}`);
+                }
+
+                return await readBody(response);
+              });
+
+            const fetchJson = (url, accept = 'application/json') => fetchWithRetry(url, url, { Accept: accept }, response => response.json());
+
+            // Numeric comparison, segment by segment; with equal leading segments the longer version is higher.
+            const compareVersions = (a, b) => {
+              const left = a.split('.').map(BigInt);
+              const right = b.split('.').map(BigInt);
+              for (let i = 0; i < Math.min(left.length, right.length); i++) {
+                if (left[i] !== right[i]) {
+                  return left[i] > right[i] ? 1 : -1;
+                }
+              }
+
+              return left.length - right.length;
+            };
+
+            const highestStable = versions => versions.filter(version => versionPattern.test(version)).sort(compareVersions).at(-1);
+            const withoutPrefix = (value, prefix) => (String(value).startsWith(prefix) ? String(value).slice(prefix.length) : String(value));
+            const splitRepository = repository => {
+              const [owner, repo] = repository.split('/');
+              return { owner, repo };
+            };
+
+            // Returns the SHA-256 of an asset of the release the version lookup resolved: the digest GitHub records for the
+            // asset when it is a valid SHA-256, otherwise the hash of the downloaded asset.
+            const releaseAssetSha256 = async (release, asset) => {
+              const match = release.assets.find(candidate => candidate.name === asset);
+              if (match === undefined) {
+                throw new Error(`release ${release.tag_name} has no asset ${asset}`);
+              }
+
+              const digest = digestPattern.exec(match.digest ?? '');
+              if (digest !== null) {
+                core.info(`✅ ${asset}: digest from release`);
+                return digest[1];
+              }
+
+              const content = await fetchWithRetry(asset, match.browser_download_url, {}, async response => Buffer.from(await response.arrayBuffer()));
+              core.info(`⚠️ ${asset}: no digest, downloaded and hashed`);
+              return crypto.createHash('sha256').update(content).digest('hex');
+            };
+
+            // npm peer ranges: ^, ~, >=, >, <=, <, = or bare versions with x and * wildcards, joined by spaces (and) or
+            // || (or). Any other syntax, such as hyphen ranges or prerelease tags, is rejected so nothing is bumped on a guess.
+            const comparatorPattern = /^(\^|~|>=|<=|>|<|=)?v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/;
+            const fillVersion = parts => [...parts, 0, 0, 0].slice(0, 3).join('.');
+            const nextVersion = (parts, index) => fillVersion([...parts.slice(0, index), parts[index] + 1]);
+            const boundsFor = (operator, parts) => {
+              if (parts.length === 0) {
+                return operator === '<' || operator === '>' ? [['<', '0.0.0']] : [];
+              }
+
+              const low = fillVersion(parts);
+              const exact = parts.length === 3;
+              const lastPart = parts.length - 1;
+              const firstNonZero = parts.findIndex(part => part !== 0);
+              // Sort order: alphabetical by operator, ascending
+              const bounds = {
+                '<': [['<', low]],
+                '<=': exact ? [['<=', low]] : [['<', nextVersion(parts, lastPart)]],
+                '=': exact ? [['>=', low], ['<=', low]] : [['>=', low], ['<', nextVersion(parts, lastPart)]],
+                '>': exact ? [['>', low]] : [['>=', nextVersion(parts, lastPart)]],
+                '>=': [['>=', low]],
+                '^': [['>=', low], ['<', nextVersion(parts, firstNonZero === -1 ? lastPart : firstNonZero)]],
+                '~': [['>=', low], ['<', nextVersion(parts, parts.length >= 2 ? 1 : 0)]],
+              };
+              return bounds[operator];
+            };
+
+            const parseComparator = token => {
+              const match = comparatorPattern.exec(token);
+              if (match === null) {
+                throw new Error(`unsupported peer range comparator '${token}'`);
+              }
+
+              const [, operator = '=', ...rest] = match;
+              const numeric = rest.findIndex(part => part === undefined || !/^\d+$/.test(part));
+              const parts = (numeric === -1 ? rest : rest.slice(0, numeric)).map(Number);
+              return boundsFor(operator, parts);
+            };
+
+            const parseComparatorSet = set => {
+              const tokens = set.trim().split(/\s+/).filter(token => token !== '');
+              if (tokens.length === 0) {
+                throw new Error('empty peer range or || branch');
+              }
+
+              return tokens.flatMap(parseComparator);
+            };
+
+            const parseRange = range => range.replace(/(>=|<=|>|<|=|\^|~)\s+/g, '$1').split('||').map(parseComparatorSet);
+
+            const testBound = (version, [operator, bound]) => {
+              const order = compareVersions(version, bound);
+              // Sort order: alphabetical by operator, ascending
+              const results = { '<': order < 0, '<=': order <= 0, '>': order > 0, '>=': order >= 0 };
+              return results[operator];
+            };
+
+            const satisfies = (version, sets) => sets.some(bounds => bounds.every(bound => testBound(version, bound)));
+
+            // Each stable release of an npm package, newest first, with its peerDependencies.
+            const npmReleases = async name => {
+              const url = `https://registry.npmjs.org/${name.replace('/', '%2f')}`;
+              const document = await fetchJson(url, 'application/vnd.npm.install-v1+json');
+              return Object.entries(document?.versions ?? {})
+                .filter(([version]) => versionPattern.test(version))
+                .map(([version, manifest]) => ({ version, peers: manifest?.peerDependencies ?? {} }))
+                .sort((left, right) => compareVersions(right.version, left.version));
+            };
+
+            // npm-peer:<package>:fits:<input> is the newest <package> inside the peer range that the npm package pinned by
+            // <input> declares for it.
+            const resolveNpmPeer = async (spec, siblings) => {
+              const [name, relation, siblingInput, extra] = spec.split(':');
+              const sibling = siblings.get(siblingInput);
+              if (extra !== undefined || relation !== 'fits' || sibling?.kind !== 'npm') {
+                throw new Error(`npm-peer:${spec} must be <package>:fits:<input with an npm version-source>`);
+              }
+
+              const releases = await npmReleases(name);
+              const siblingRelease = (await npmReleases(sibling.identifier)).find(release => release.version === sibling.version);
+              if (siblingRelease === undefined) {
+                throw new Error(`${sibling.identifier} ${sibling.version} was not found on npm`);
+              }
+
+              const range = siblingRelease.peers[name];
+              if (range === undefined) {
+                throw new Error(`${sibling.identifier} ${sibling.version} declares no peer dependency on ${name}`);
+              }
+
+              const sets = parseRange(range);
+              return { version: releases.find(release => satisfies(release.version, sets))?.version };
+            };
+
+            // Returns the index of the quoted default line of the input declared at inputIndex, or -1.
+            const findDefault = (lines, inputIndex) => {
+              for (let j = inputIndex + 1; j < lines.length && !/^ {0,2}\S/.test(lines[j]); j++) {
+                if (defaultPattern.test(lines[j])) {
+                  return j;
+                }
+              }
+
+              return -1;
+            };
+
+            // Sort order: alphabetical by source kind, ascending, case-insensitive
+            const resolvers = {
+              'github-release': async repository => {
+                const { data } = await retry(`${repository} latest release`, () => github.rest.repos.getLatestRelease(splitRepository(repository)));
+                return { version: withoutPrefix(data.tag_name, 'v'), release: data };
+              },
+              'github-tag': async spec => {
+                const [repository, prefix = ''] = spec.split(':');
+                const parameters = { ...splitRepository(repository), ref: `tags/${prefix}`, per_page: 100 };
+                const refs = await retry(`${repository} tags`, () => github.paginate(github.rest.git.listMatchingRefs, parameters));
+                return { version: highestStable(refs.map(ref => withoutPrefix(ref.ref, `refs/tags/${prefix}`))) };
+              },
+              'go-module': async module => {
+                // The module proxy needs each upper-case letter escaped as ! and the lower-case letter.
+                const escaped = module.replace(/[A-Z]/g, letter => `!${letter.toLowerCase()}`);
+                const data = await fetchJson(`https://proxy.golang.org/${escaped}/@latest`);
+                return { version: withoutPrefix(data?.Version, 'v') };
+              },
+              npm: async name => {
+                const data = await fetchJson(`https://registry.npmjs.org/-/package/${name.replace('/', '%2f')}/dist-tags`);
+                return { version: data?.latest };
+              },
+              'npm-peer': resolveNpmPeer,
+              pypi: async name => {
+                const data = await fetchJson(`https://pypi.org/pypi/${encodeURIComponent(name)}/json`);
+                const released = Object.entries(data?.releases ?? {}).filter(([, files]) => files.some(file => !file.yanked));
+                return { version: highestStable(released.map(([version]) => version)) };
+              },
+            };
+
+            const bumps = [];
+            const failures = [];
+            const actionFiles = fs.readdirSync(actionsFolder, { withFileTypes: true })
+              .filter(entry => entry.isDirectory())
+              .map(entry => path.join(actionsFolder, entry.name, 'action.yml'))
+              .filter(file => fs.existsSync(file))
+              .sort();
+
+            // Reads the checksum inputs linked to a version input, each with the asset name its SHA-256 is computed from.
+            // Version inputs with a malformed checksum link are returned in brokenLinks and never bumped, so no checksum can
+            // be left stale.
+            const readChecksumLinks = (lines, relative) => {
+              const checksums = [];
+              const brokenLinks = new Set();
+              for (let i = 0; i < lines.length; i++) {
+                const link = checksumPattern.exec(lines[i]);
+                if (link === null) {
+                  continue;
+                }
+
+                const input = inputPattern.exec(lines[i + 1] ?? '');
+                const defaultIndex = input === null ? -1 : findDefault(lines, i + 1);
+                if (defaultIndex === -1 || !sha256Pattern.test(defaultPattern.exec(lines[defaultIndex])[2])) {
+                  failures.push(`${relative}:${i + 1}: the checksum annotation must be followed by an input with a quoted SHA-256 default`);
+                  brokenLinks.add(link[1]);
+                  continue;
+                }
+
+                checksums.push({ versionInput: link[1], asset: link[2], input: input[1], defaultIndex });
+              }
+
+              return { checksums, brokenLinks };
+            };
+
+            // Returns the latest stable version of kind:identifier, with the release it came from for a github-release
+            // source, or undefined after recording why there is none.
+            const lookupLatest = async (relative, name, kind, identifier, siblings) => {
+              let resolved;
+              try {
+                resolved = await resolvers[kind](identifier, siblings);
+              } catch (error) {
+                failures.push(`${relative}: ${name}: looking up ${kind}:${identifier} failed: ${error.message}`);
+                return undefined;
+              }
+
+              const { version: latest, release } = resolved;
+              // Validate before logging, so a malformed value from a download is never written to the log or a file.
+              if (typeof latest !== 'string' || !versionPattern.test(latest)) {
+                failures.push(`${relative}: ${name}: ${kind}:${identifier} returned no stable version`);
+                return undefined;
+              }
+
+              return { latest, release };
+            };
+
+            // Recomputes every checksum linked to the version input from the new release first; returns the updates, or
+            // undefined after recording why the version cannot be bumped.
+            const linkedChecksumUpdates = async ({ relative, name, kind, latest, release }, { checksums, brokenLinks }) => {
+              const linked = checksums.filter(checksum => checksum.versionInput === name);
+              if (brokenLinks.has(name)) {
+                failures.push(`${relative}: ${name}: a linked checksum annotation is malformed; not bumped`);
+                return undefined;
+              }
+
+              if (linked.length > 0 && kind !== 'github-release') {
+                failures.push(`${relative}: ${name}: checksum inputs are only supported for github-release sources; not bumped`);
+                return undefined;
+              }
+
+              const updates = [];
+              try {
+                for (const checksum of linked) {
+                  const asset = checksum.asset.replaceAll('{version}', latest);
+                  updates.push({ ...checksum, sha256: await releaseAssetSha256(release, asset) });
+                }
+              } catch (error) {
+                failures.push(`${relative}: ${name}: computing the SHA-256 of a ${latest} asset failed, so it was not bumped: ${error.message}`);
+                return undefined;
+              }
+
+              return updates;
+            };
+
+            // Returns the bump description, or undefined when the input was left unchanged.
+            const bumpAnnotatedInput = async ({ lines, annotationIndex, annotation, input, relative, siblings }, links) => {
+              const [, kind, identifier] = annotation;
+              const defaultIndex = input === null ? -1 : findDefault(lines, annotationIndex + 1);
+              const current = defaultIndex === -1 ? undefined : defaultPattern.exec(lines[defaultIndex])[2];
+              if (input === null || current === undefined || !versionPattern.test(current) || resolvers[kind] === undefined) {
+                failures.push(`${relative}:${annotationIndex + 1}: the annotation must be followed by an input with a quoted stable version default`);
+                return undefined;
+              }
+
+              const name = input[1];
+              const resolved = await lookupLatest(relative, name, kind, identifier, siblings);
+              if (resolved === undefined) {
+                return undefined;
+              }
+
+              const { latest, release } = resolved;
+              const order = compareVersions(latest, current);
+
+              // A pin above its sibling's peer range is a failure, not a downgrade: a pin never goes backwards unattended.
+              if (kind === 'npm-peer' && order < 0) {
+                const siblingName = identifier.split(':')[2];
+                const range = `the peer range of ${siblingName} ${siblings.get(siblingName).version}`;
+                failures.push(`${relative}: ${name}: pinned at ${current}, but the newest release inside ${range} is ${latest}; not bumped`);
+                return undefined;
+              }
+
+              if (order <= 0) {
+                core.info(`✅ ${relative} ${name} (${kind}:${identifier}) is current at ${current}`);
+                return undefined;
+              }
+
+              const updates = await linkedChecksumUpdates({ relative, name, kind, latest, release }, links);
+              if (updates === undefined) {
+                return undefined;
+              }
+
+              lines[defaultIndex] = `${defaultPattern.exec(lines[defaultIndex])[1]}"${latest}"`;
+              for (const update of updates) {
+                lines[update.defaultIndex] = `${defaultPattern.exec(lines[update.defaultIndex])[1]}"${update.sha256}"`;
+              }
+
+              const checksumNote = updates.length === 0 ? '' : `, with ${updates.map(update => update.input).join(', ')}`;
+              const bump = `${kind}:${identifier} ${current} -> ${latest} (${relative} ${name}${checksumNote})`;
+              core.info(`ℹ️ Bumping \u001b[38;5;6m${bump}`);
+              core.notice(`Bumping ${bump}`);
+              return bump;
+            };
+
+            // The annotated inputs of an action file, by name, with their source, current default and its line index.
+            const annotatedVersions = lines => {
+              const versions = new Map();
+              lines.forEach((line, index) => {
+                const annotation = annotationPattern.exec(line);
+                const input = inputPattern.exec(lines[index + 1] ?? '');
+                const defaultIndex = annotation === null || input === null ? -1 : findDefault(lines, index + 1);
+                if (defaultIndex !== -1) {
+                  const version = defaultPattern.exec(lines[defaultIndex])[2];
+                  versions.set(input[1], { kind: annotation[1], identifier: annotation[2], version, defaultIndex });
+                }
+              });
+              return versions;
+            };
+
+            // Puts back the pre-run defaults, and their linked checksums, of a sibling whose npm-peer input failed and of
+            // every other npm-peer input on that sibling, so none of them is written out of step with the others.
+            const holdBackSibling = ({ relative, lines, original, links, bumped, inputs }, siblingName, peerName) => {
+              const followers = [...inputs].filter(([, input]) => input.kind === 'npm-peer' && input.identifier.split(':')[2] === siblingName);
+              for (const name of [siblingName, ...followers.map(([follower]) => follower)].filter(input => bumped.has(input))) {
+                const { defaultIndex } = inputs.get(name);
+                const linked = links.checksums.filter(checksum => checksum.versionInput === name).map(checksum => checksum.defaultIndex);
+                for (const index of [defaultIndex, ...linked]) {
+                  lines[index] = original[index];
+                }
+
+                bumped.delete(name);
+                const kept = defaultPattern.exec(original[defaultIndex])[2];
+                failures.push(`${relative}: ${name}: held back at ${kept} because the npm-peer input ${peerName} on ${siblingName} failed`);
+              }
+            };
+
+            const bumpActionFile = async file => {
+              const relative = path.relative(process.env.GITHUB_WORKSPACE, file);
+              const lines = fs.readFileSync(file, 'utf8').split('\n');
+              const original = [...lines];
+              const links = readChecksumLinks(lines, relative);
+              const versionInputs = new Set();
+              const bumped = new Map();
+              const failedSiblings = new Map();
+              // npm-peer sources are resolved after the rest, against the versions their sibling inputs were just bumped
+              // to; when one fails, its sibling and every other npm-peer input on that sibling are held back, so a
+              // constrained group is never written out of step.
+              for (const peerPass of [false, true]) {
+                const siblings = peerPass ? annotatedVersions(lines) : new Map();
+                for (let i = 0; i < lines.length; i++) {
+                  const annotation = annotationPattern.exec(lines[i]);
+                  if (annotation === null || (annotation[1] === 'npm-peer') !== peerPass) {
+                    continue;
+                  }
+
+                  const input = inputPattern.exec(lines[i + 1] ?? '');
+                  if (input !== null) {
+                    versionInputs.add(input[1]);
+                  }
+
+                  const name = input?.[1] ?? `the input after line ${i + 1}`;
+                  const failureCount = failures.length;
+                  const bump = await bumpAnnotatedInput({ lines, annotationIndex: i, annotation, input, relative, siblings }, links);
+                  if (bump !== undefined) {
+                    bumped.set(name, bump);
+                  } else if (peerPass && failures.length > failureCount) {
+                    const siblingName = annotation[2].split(':')[2];
+                    failedSiblings.set(siblingName, failedSiblings.get(siblingName) ?? name);
+                  }
+                }
+              }
+
+              const inputs = annotatedVersions(original);
+              for (const [siblingName, peerName] of failedSiblings) {
+                holdBackSibling({ relative, lines, original, links, bumped, inputs }, siblingName, peerName);
+              }
+
+              bumps.push(...bumped.values());
+              const changed = bumped.size > 0;
+
+              for (const checksum of links.checksums.filter(candidate => !versionInputs.has(candidate.versionInput))) {
+                failures.push(`${relative}: ${checksum.input}: its version-checksum names ${checksum.versionInput}, which has no version-source`);
+              }
+
+              if (changed) {
+                fs.writeFileSync(file, lines.join('\n'));
+              }
+            };
+
+            for (const file of actionFiles) {
+              await bumpActionFile(file);
+            }
+
+            core.setOutput('failures', failures.join('\n'));
+            if (bumps.length === 0) {
+              core.info('✅ Every annotated linter version is already the latest stable release');
+              core.setOutput('changed', 'false');
+              return;
+            }
+
+            // The branch name comes from the bumps, so the same bumps on a later night reuse the open branch.
+            const hash = crypto.createHash('sha256').update(bumps.join('\n')).digest('hex').slice(0, 12);
+            const branch = `depends/linters/${hash}`;
+            try {
+              await github.rest.repos.getBranch({ owner: context.repo.owner, repo: context.repo.repo, branch });
+              core.info(`✅ Branch ${branch} already exists with these bumps; nothing to commit`);
+              core.setOutput('changed', 'false');
+              return;
+            } catch (error) {
+              if (error.status !== 404) {
+                core.setFailed(`❌ Failed to check whether branch ${branch} exists: ${error.message}`);
+                return;
+              }
+            }
+
+            core.info(`Branch: \u001b[38;5;6m${branch}`);
+            core.notice(`Branch: ${branch}`);
+            core.setOutput('changed', 'true');
+            core.setOutput('branch', branch);
+            core.setOutput('commit-message', `chore(deps): bump linter versions\n\n${bumps.map(bump => `- ${bump}`).join('\n')}`);
+
+      - name: "Commit changes to new branch"
+        if: steps.bump.outputs.changed == 'true'
+        uses: ./.github/actions/commit
+        with:
+          commit-message: "${{steps.bump.outputs.commit-message}}"
+          branch: "${{steps.bump.outputs.branch}}"
+          file-pattern: ".github/actions"
+          user-name: "fun-version[bot]"
+          user-email: "credfeto@users.noreply.github.com"
+          skip-dirty-check: "false"
+          create-branch: "true"
+
+      # Lookup failures are reported after any bumps that did resolve have been committed.
+      - name: "Report version lookup failures"
+        if: steps.bump.outputs.failures != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FAILURES: "${{steps.bump.outputs.failures}}"
+        with:
+          script: |
+            core.setFailed(`❌ Some linter versions could not be checked:\n${process.env.FAILURES}`);
