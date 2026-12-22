@@ -19,3 +19,11 @@ log:
   # location to write the log file (default is not to have a log file)
   # SYFT_LOG_FILE env var
   file: ""
+
+# paths to leave out of the SBOM, as globs relative to the scanned folder (the workspace); syft only accepts ./, */ or
+# **/ at the start of a pattern when scanning a folder. The dotnet-install action puts the dotnet SDK in .dotnet and
+# the NuGet package cache in .nuget/packages inside the workspace: both are build tools, not anything that ships, and
+# the packages each project uses are still listed from its build output under src
+exclude:
+  - "./.dotnet/**"
+  - "./.nuget/**"
