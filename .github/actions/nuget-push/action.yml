@@ -25,6 +25,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "Check Required Secrets: nuget-api-key"
