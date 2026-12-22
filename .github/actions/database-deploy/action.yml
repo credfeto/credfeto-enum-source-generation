@@ -95,4 +95,5 @@ runs:
         SQL_USER: "${{inputs.sql-user}}"
         SQL_PASSWORD: "${{inputs.sql-password}}"
         TIMEOUT: "720"
+        TMP: "${{runner.temp}}"
 # yamllint enable rule:line-length
