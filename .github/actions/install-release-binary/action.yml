@@ -1,0 +1,116 @@
+--- # Download a pinned GitHub release asset, verify its SHA-256 and install the binary it holds
+# Maintain in repo: funfair-server-template
+name: "Install release binary"
+description: >-
+  Downloads the runner architecture's asset of a GitHub release, fails unless it matches the given SHA-256, and installs
+  the binary it holds (a member of a tar.gz archive, or the asset itself) as bin/<binary> in a folder under the runner's
+  temporary folder. The caller pins the version and SHA-256 values and removes the folder when it has finished
+
+inputs:
+  repository:
+    description: "The GitHub repository that publishes the release, as owner/repo"
+    required: true
+  version:
+    description: "Release version to install, without the leading v; the release tag is v<version>"
+    required: true
+  asset-aarch64:
+    description: >-
+      File name of the release asset for ARM64 runners, where {version} is replaced by version, as the caller's
+      version-checksum annotation names it
+    required: true
+  asset-x86_64:
+    description: >-
+      File name of the release asset for X64 runners, where {version} is replaced by version, as the caller's
+      version-checksum annotation names it
+    required: true
+  sha256-aarch64:
+    description: "Lower-case hex SHA-256 of the ARM64 asset"
+    required: true
+  sha256-x86_64:
+    description: "Lower-case hex SHA-256 of the X64 asset"
+    required: true
+  archive:
+    description: "tar.gz when the asset is an archive holding the binary at its root, none when the asset is the binary"
+    required: true
+  binary:
+    description: "Name of the binary: the archive member to extract, and the name it is installed as under bin"
+    required: true
+  folder:
+    description: >-
+      Name of the folder under the runner's temporary folder to download into and create bin in: lower-case letters and
+      hyphens only, so it cannot leave the temporary folder
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Every name becomes part of a URL or a path, so each is checked against a tight pattern before anything is
+    # downloaded: a bare folder name, an owner/repo, a dotted version and asset and binary names with no / or .., so no
+    # input can reach outside the folder. The asset must match the pinned SHA-256 before anything is extracted from it.
+    - name: "Install release binary"
+      shell: bash
+      run: |
+        case "$FOLDER" in
+          "" | -* | *[!a-z-]*)
+            echo "::error::❌ The folder must be a bare name of lower-case letters and hyphens"
+            exit 1
+            ;;
+        esac
+        if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9._-]*$ || "$REPOSITORY" == *..* ]]; then
+          echo "::error::❌ The repository must be owner/repo"
+          exit 1
+        fi
+        if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then
+          echo "::error::❌ The version must be two to four dot-separated numbers, without the leading v"
+          exit 1
+        fi
+        if [[ ! "$BINARY" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$BINARY" == *..* ]]; then
+          echo "::error::❌ The binary must be a bare file name"
+          exit 1
+        fi
+        case "$ARCHIVE" in
+          tar.gz | none) ;;
+          *) echo "::error::❌ The archive must be tar.gz or none"; exit 1 ;;
+        esac
+
+        case "$RUNNER_ARCH" in
+          X64) asset="$ASSET_X86_64"; sha256="$SHA256_X86_64" ;;
+          ARM64) asset="$ASSET_AARCH64"; sha256="$SHA256_AARCH64" ;;
+          *) echo "::error::❌ $BINARY has no release binary for runner architecture $RUNNER_ARCH"; exit 1 ;;
+        esac
+        asset="${asset//\{version\}/$VERSION}"
+        if [[ ! "$asset" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$asset" == *..* ]]; then
+          echo "::error::❌ The $RUNNER_ARCH asset must be a bare file name"
+          exit 1
+        fi
+        if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "::error::❌ The $RUNNER_ARCH SHA-256 must be 64 lower-case hex characters"
+          exit 1
+        fi
+
+        directory="$RUNNER_TEMP/$FOLDER"
+        mkdir -p "$directory"
+        cd "$directory" || exit 1
+        curl --fail --silent --show-error --location --retry 3 --output "$asset" \
+          "https://github.com/$REPOSITORY/releases/download/v${VERSION}/$asset"
+        if ! echo "$sha256  $asset" | sha256sum --check --strict -; then
+          echo "::error::❌ $asset does not match the pinned SHA-256 for $BINARY $VERSION"
+          exit 1
+        fi
+        mkdir bin
+        if [ "$ARCHIVE" = "tar.gz" ]; then
+          tar -xzf "$asset" -C bin --no-same-owner "$BINARY"
+        else
+          install -m 0755 "$asset" "bin/$BINARY"
+        fi
+      env:
+        ARCHIVE: "${{inputs.archive}}"
+        ASSET_AARCH64: "${{inputs.asset-aarch64}}"
+        ASSET_X86_64: "${{inputs.asset-x86_64}}"
+        BINARY: "${{inputs.binary}}"
+        FOLDER: "${{inputs.folder}}"
+        REPOSITORY: "${{inputs.repository}}"
+        SHA256_AARCH64: "${{inputs.sha256-aarch64}}"
+        SHA256_X86_64: "${{inputs.sha256-x86_64}}"
+        VERSION: "${{inputs.version}}"
