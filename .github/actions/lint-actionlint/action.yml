@@ -1,0 +1,97 @@
+--- # Lint the given workflow files with actionlint
+# Maintain in repo: funfair-server-template
+name: "Lint: actionlint"
+description: >-
+  Installs a pinned actionlint (SHA-256 verified) and the pinned ShellCheck through the shared lint-shellcheck-install
+  action, and lints the given workflow files, with run: scripts checked through the shared run-shellcheck-wrapper action
+  under the global run-shellcheck script's memory and time caps. Needs Python from an earlier python-install step (or a
+  runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the workflow files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: github-release:rhysd/actionlint
+  version:
+    description: "actionlint release version to install, without the leading v"
+    required: false
+    default: "1.7.12"
+  # version-checksum: version asset=actionlint_{version}_linux_arm64.tar.gz
+  sha256-aarch64:
+    description: "SHA-256 of the actionlint_<version>_linux_arm64.tar.gz release asset for version"
+    required: false
+    default: "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6"
+  # version-checksum: version asset=actionlint_{version}_linux_amd64.tar.gz
+  sha256-x86_64:
+    description: "SHA-256 of the actionlint_<version>_linux_amd64.tar.gz release asset for version"
+    required: false
+    default: "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Each asset's SHA-256 is pinned as an input, which linter-versions.yml refreshes whenever it bumps the version, so a
+    # release whose assets were replaced after pinning fails here. The asset names match the version-checksum
+    # annotations above, and the archive holds the actionlint binary at its root.
+    - name: "Install actionlint"
+      uses: ./.github/actions/install-release-binary
+      with:
+        repository: "rhysd/actionlint"
+        version: "${{inputs.version}}"
+        asset-aarch64: "actionlint_{version}_linux_arm64.tar.gz"
+        asset-x86_64: "actionlint_{version}_linux_amd64.tar.gz"
+        sha256-aarch64: "${{inputs.sha256-aarch64}}"
+        sha256-x86_64: "${{inputs.sha256-x86_64}}"
+        archive: "tar.gz"
+        binary: "actionlint"
+        folder: "lint-actionlint"
+
+    - name: "Show actionlint version"
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/lint-actionlint/bin/actionlint" -version
+
+    # The shared action holds the only pin of shellcheck-py, and outputs its paths as the shell sees $RUNNER_TEMP, so
+    # the wrapper is given the same ShellCheck it installed. It installs into this action's own folder, beside actionlint.
+    - name: "Install ShellCheck"
+      id: install-shellcheck
+      uses: ./.github/actions/lint-shellcheck-install
+      with:
+        folder: "lint-actionlint"
+
+    # actionlint runs ShellCheck through this wrapper, so each run: script is checked under the global run-shellcheck
+    # script's memory and time caps, as the global hook's actionlint -shellcheck=run-shellcheck does. The wrapper goes
+    # under this action's own folder, so the remove step below deletes it.
+    - name: "Write run-shellcheck"
+      id: run-shellcheck
+      uses: ./.github/actions/run-shellcheck-wrapper
+      with:
+        directory: "${{steps.install-shellcheck.outputs.directory}}/run-shellcheck"
+        shellcheck: "${{steps.install-shellcheck.outputs.shellcheck}}"
+
+    # actionlint is given the repository's .github/linters/actionlint.yaml when there is one, and otherwise falls back to
+    # its own config discovery. It silently skips its run: script checks when it cannot find ShellCheck, so a missing
+    # wrapper fails the step.
+    - name: "Run actionlint"
+      shell: bash
+      run: |
+        if [ ! -x "$RUN_SHELLCHECK" ]; then
+          echo "::error::❌ run-shellcheck is missing, so actionlint would not check run: scripts"
+          exit 1
+        fi
+        config=()
+        if [ -f "$CONFIG_FILE" ]; then
+          config=(-config-file "$CONFIG_FILE")
+        fi
+        xargs -0 -r -a "$FILES" -- \
+          "$RUNNER_TEMP/lint-actionlint/bin/actionlint" -shellcheck "$RUN_SHELLCHECK" "${config[@]}" --
+      env:
+        CONFIG_FILE: ".github/linters/actionlint.yaml"
+        FILES: "${{inputs.files}}"
+        RUN_SHELLCHECK: "${{steps.run-shellcheck.outputs.path}}"
+
+    - name: "Remove actionlint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-actionlint"
