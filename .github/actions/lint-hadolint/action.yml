@@ -1,0 +1,61 @@
+--- # Lint the given Dockerfiles with Hadolint
+# Maintain in repo: funfair-server-template
+name: "Lint: Hadolint"
+description: "Installs a pinned Hadolint release binary, verified against SHA-256 inputs, and lints the given Dockerfiles"
+
+inputs:
+  files:
+    description: "Path of a file that holds the Dockerfiles to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: github-release:hadolint/hadolint
+  version:
+    description: "Hadolint release version to install, without the leading v"
+    required: false
+    default: "2.17.0"
+  # version-checksum: version asset=hadolint-linux-arm64
+  sha256-aarch64:
+    description: "SHA-256 of the hadolint-linux-arm64 release asset for version"
+    required: false
+    default: "10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf"
+  # version-checksum: version asset=hadolint-linux-x86_64
+  sha256-x86_64:
+    description: "SHA-256 of the hadolint-linux-x86_64 release asset for version"
+    required: false
+    default: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Each asset's SHA-256 is pinned as an input, which linter-versions.yml refreshes whenever it bumps the version, so a
+    # release whose assets were replaced after pinning fails here. The asset names match the version-checksum
+    # annotations above, and each asset is the bare hadolint binary.
+    - name: "Install Hadolint"
+      uses: ./.github/actions/install-release-binary
+      with:
+        repository: "hadolint/hadolint"
+        version: "${{inputs.version}}"
+        asset-aarch64: "hadolint-linux-arm64"
+        asset-x86_64: "hadolint-linux-x86_64"
+        sha256-aarch64: "${{inputs.sha256-aarch64}}"
+        sha256-x86_64: "${{inputs.sha256-x86_64}}"
+        archive: "none"
+        binary: "hadolint"
+        folder: "lint-hadolint"
+
+    - name: "Show Hadolint version"
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/lint-hadolint/bin/hadolint" --version
+
+    # Hadolint reads the repository's .hadolint.yaml from the working folder.
+    - name: "Run Hadolint"
+      shell: bash
+      run: xargs -0 -r -a "$FILES" -- "$RUNNER_TEMP/lint-hadolint/bin/hadolint" --
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove Hadolint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-hadolint"
