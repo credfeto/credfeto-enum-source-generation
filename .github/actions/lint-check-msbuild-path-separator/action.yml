@@ -1,0 +1,91 @@
+--- # Check the given MSBuild files for a backslash used as a path separator
+# Maintain in repo: funfair-server-template
+name: "Lint: check-msbuild-path-separator"
+description: >-
+  Fails when any of the given MSBuild files (*.props, *.targets, *.csproj or *.slnx) uses a literal backslash as a path
+  separator, which is a legal file name character on Linux rather than a separator, so the path never resolves there
+
+inputs:
+  files:
+    description: "Path of a file that holds the MSBuild files to check, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # A port of the global pre-commit check-msbuild-path-separator script, which reads each file line by line with awk
+    # rather than parsing it as XML. XML comments are removed first, with the in-comment state carried from line to
+    # line and reset at the start of each file, and the text either side of a comment is joined with nothing between.
+    # A line is then reported when what is left has a backslash with a letter, digit, dot, underscore or hyphen on
+    # either side, a ) before it or a $ after it, so $(A)\$(B) and \$(SolutionDir) are caught while the NuGet
+    # PackagePath="\" root marker, a backslash between quotes, is not. A line is reported once, however many backslashes
+    # it has. A file that cannot be read is skipped, as the script ignores awk's exit code.
+    - name: "Check MSBuild path separators"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FILES: "${{inputs.files}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          const pathSeparator = /[A-Za-z0-9_.)-]\\|\\[A-Za-z0-9_.$-]/;
+
+          const msbuildFiles = fs.readFileSync(process.env.FILES, 'utf8').split('\0').filter(Boolean);
+
+          let failures = 0;
+
+          for (const file of msbuildFiles) {
+            let content;
+            try {
+              content = fs.readFileSync(file, 'utf8');
+            } catch (error) {
+              core.warning(`⚠️ Cannot read ${file}, so it was not checked: ${error.message}`, { file });
+              continue;
+            }
+
+            let inComment = false;
+            for (const [index, line] of content.split('\n').entries()) {
+              let rest = line;
+              let code = '';
+              while (rest.length > 0) {
+                if (inComment) {
+                  const end = rest.indexOf('-->');
+                  if (end === -1) {
+                    break;
+                  }
+
+                  rest = rest.slice(end + 3);
+                  inComment = false;
+                } else {
+                  const start = rest.indexOf('<!--');
+                  if (start === -1) {
+                    code += rest;
+                    break;
+                  }
+
+                  code += rest.slice(0, start);
+                  rest = rest.slice(start + 4);
+                  inComment = true;
+                }
+              }
+
+              if (!pathSeparator.test(code)) {
+                continue;
+              }
+
+              const lineNumber = index + 1;
+              core.error(`${file}:${lineNumber}: literal backslash used as a path separator; use / instead`, {
+                file,
+                startLine: lineNumber,
+              });
+              failures++;
+            }
+          }
+
+          if (failures !== 0) {
+            core.setFailed(`❌ Backslash used as a path separator in MSBuild file(s): ${failures} line(s)`);
+            return;
+          }
+
+          core.info(`✅ No backslash is used as a path separator in ${msbuildFiles.length} MSBuild file(s)`);
