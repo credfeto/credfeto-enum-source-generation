@@ -1,0 +1,3 @@
+---
+# Maintain in repo: funfair-server-template
+extends: stylelint-config-standard
