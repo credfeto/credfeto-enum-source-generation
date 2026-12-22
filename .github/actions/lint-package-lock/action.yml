@@ -1,0 +1,96 @@
+--- # Check that the given package-lock.json files resolve every package from the public npm registry
+# Maintain in repo: funfair-server-template
+name: "Lint: package-lock registry"
+description: >-
+  Fails when any of the given package-lock.json files has a resolved URL that is not on https://registry.npmjs.org/,
+  so a lock file generated against a private registry or build cache is never committed
+
+inputs:
+  files:
+    description: "Path of a file that holds the package-lock.json files to check, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # npm rewrites registry.npmjs.org URLs in a lock file to whatever registry is configured (replace-registry-host
+    # defaults to npmjs), so only lock files that use the public registry work both with and without a build cache.
+    # lockfileVersion 2 and 3 list every package under packages; version 1 nests them under dependencies, which version
+    # 2 also keeps for older npm, so dependencies is only read when there is no packages. Entries without a resolved
+    # value and workspace links (link: true, whose resolved is a local path) are not fetched from any host.
+    - name: "Check package-lock.json registry"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FILES: "${{inputs.files}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          const allowedPrefix = 'https://registry.npmjs.org/';
+
+          const lockFiles = fs.readFileSync(process.env.FILES, 'utf8').split('\0').filter(Boolean);
+
+          const isObject = (value) => value !== null && typeof value === 'object';
+
+          const isFromOtherHost = (entry) =>
+            isObject(entry) &&
+            entry.link !== true &&
+            typeof entry.resolved === 'string' &&
+            !entry.resolved.startsWith(allowedPrefix);
+
+          const findInPackages = (packages) =>
+            Object.entries(packages)
+              .filter(([, entry]) => isFromOtherHost(entry))
+              .map(([name, entry]) => ({ name, resolved: entry.resolved }));
+
+          const findInDependencies = (dependencies, parents) =>
+            Object.entries(dependencies).flatMap(([name, entry]) => {
+              const path = [...parents, name];
+              const own = isFromOtherHost(entry) ? [{ name: path.join(' > '), resolved: entry.resolved }] : [];
+              const nested = isObject(entry) && isObject(entry.dependencies) ? findInDependencies(entry.dependencies, path) : [];
+              return [...own, ...nested];
+            });
+
+          const findOffending = (lock) => {
+            if (!isObject(lock)) {
+              return [];
+            }
+
+            if (isObject(lock.packages)) {
+              return findInPackages(lock.packages);
+            }
+
+            if (isObject(lock.dependencies)) {
+              return findInDependencies(lock.dependencies, []);
+            }
+
+            return [];
+          };
+
+          let failures = 0;
+
+          for (const file of lockFiles) {
+            let lock;
+            try {
+              lock = JSON.parse(fs.readFileSync(file, 'utf8'));
+            } catch (error) {
+              core.error(`❌ Cannot read ${file} as JSON: ${error.message}`, { file });
+              failures++;
+              continue;
+            }
+
+            for (const { name, resolved } of findOffending(lock)) {
+              core.error(`❌ ${name} resolves from ${resolved}, not ${allowedPrefix}`, { file });
+              failures++;
+            }
+          }
+
+          if (failures !== 0) {
+            core.setFailed(
+              `❌ Found ${failures} package-lock.json problem(s). Regenerate each lock file against ${allowedPrefix}.`,
+            );
+            return;
+          }
+
+          core.info(`✅ Every package in ${lockFiles.length} package-lock.json file(s) resolves from ${allowedPrefix}`);
