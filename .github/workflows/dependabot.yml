@@ -25,6 +25,7 @@ jobs:
 
     if: github.ref == 'refs/heads/main' || github.event_name == 'release'
     timeout-minutes: 5
+    # Sort order: execution order
     steps:
       - name: "Check Required Secrets"
         shell: bash
