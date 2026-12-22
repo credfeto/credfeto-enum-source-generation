@@ -91,6 +91,9 @@ jobs:
           docker-container-registry: "${{inputs.DOCKER_CONTAINER_REGISTRY}}"
           aws-load-balancer-priority: "${{inputs.AWS_LOAD_BALANCER_PRIORITY}}"
 
+      - name: "Install Python"
+        uses: ./.github/actions/python-install
+
       - name: "Run Cloud Formation Linter"
         uses: ./.github/actions/cfn-lint
         with:
