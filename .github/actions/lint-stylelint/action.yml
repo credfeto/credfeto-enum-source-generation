@@ -1,0 +1,152 @@
+--- # Lint the given CSS files with Stylelint
+# Maintain in repo: funfair-server-template
+name: "Lint: Stylelint"
+description: >-
+  Installs pinned Stylelint and stylelint-config-standard from npm into a temporary folder and lints the given CSS
+  files, each against its nearest Stylelint config. Needs Node and npm from an earlier npm-install step (or a runner
+  that has them), and uses the npm configuration that step sets
+
+inputs:
+  files:
+    description: "Path of a file that holds the CSS files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # Stylelint must stay inside stylelint-config-standard's Stylelint peer range, which the newest Stylelint release can be
+  # outside.
+  # version-source: npm-peer:stylelint:fits:config-standard-version
+  version:
+    description: "Stylelint version to install from npm"
+    required: false
+    default: "18.2.0"
+  # version-source: npm:stylelint-config-standard
+  config-standard-version:
+    description: "stylelint-config-standard version to install from npm"
+    required: false
+    default: "41.1.0"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The files come from select-files; this step only splits them by the Stylelint configuration that applies to each.
+    # Stylelint uses the config nearest each file, the first one found walking up from the file's folder, so a file in a
+    # folder with its own config (src or any other) uses that config, and only a file with no nearer config uses the
+    # root's. The template's own config (the root .stylelintrc.yml, a symlink to .github/linters) extends packages from
+    # the temporary install, while a repository's own config extends and loads plugins from its own project's
+    # node_modules.
+    - name: "Find Stylelint configuration"
+      id: files
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FILES: "${{inputs.files}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const folder = path.join(process.env.RUNNER_TEMP, 'lint-stylelint');
+          // The config is usually a symlink to .github/linters, so it is found with stat, which follows symlinks.
+          const isFile = file => fs.statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+          const templateFile = path.join('.github', 'linters', '.stylelintrc.yml');
+          const templateConfig = isFile(templateFile) ? fs.realpathSync(templateFile) : undefined;
+
+          // Sort order: Stylelint's search order (cosmiconfig's default search places), which takes the first one it finds
+          // in a folder
+          const configFiles = ['.stylelintrc', '.stylelintrc.json', '.stylelintrc.yaml', '.stylelintrc.yml', '.stylelintrc.js',
+            '.stylelintrc.ts', '.stylelintrc.cjs', '.stylelintrc.mjs', '.config/stylelintrc', '.config/stylelintrc.json',
+            '.config/stylelintrc.yaml', '.config/stylelintrc.yml', '.config/stylelintrc.js', '.config/stylelintrc.ts',
+            '.config/stylelintrc.cjs', '.config/stylelintrc.mjs', 'stylelint.config.js', 'stylelint.config.ts',
+            'stylelint.config.cjs', 'stylelint.config.mjs'];
+          // Stylelint skips an empty config file and goes on searching.
+          const isConfigFile = file => isFile(file) && fs.statSync(file).size > 0;
+          // package.json is searched first, and is a config only when it has a stylelint property.
+          const hasPackageConfig = project => {
+            const file = path.join(project, 'package.json');
+            return isFile(file) && Object.hasOwn(JSON.parse(fs.readFileSync(file, 'utf8')), 'stylelint');
+          };
+          const findConfig = project => hasPackageConfig(project)
+            ? path.join(project, 'package.json')
+            : configFiles.map(file => path.join(project, file)).find(isConfigFile);
+          // Sort order: search order (workspace root before src), as in the npm action
+          const projects = ['.', 'src'];
+          // Maps each project that has a config to whether that config is the template's own.
+          const usesTemplateConfig = new Map(projects.flatMap(project => {
+            const config = findConfig(project);
+            return config === undefined ? [] : [[project, fs.realpathSync(config) === templateConfig]];
+          }));
+
+          // Stylelint uses the first config it finds walking up from each file's folder, so each folder's nearest config is
+          // looked up the same way, up to the repository root, and remembered for the other files in that folder.
+          const nearestConfigs = new Map();
+          const nearestConfig = directory => {
+            if (!nearestConfigs.has(directory)) {
+              nearestConfigs.set(directory, findConfig(directory)
+                ?? (directory === '.' ? undefined : nearestConfig(path.dirname(directory))));
+            }
+            return nearestConfigs.get(directory);
+          };
+          // A file whose nearest config is not the template's (a repository's own config in any folder, or none, which
+          // Stylelint reports) goes to the run without --config-basedir, so Stylelint still decides how it is linted.
+          const isTemplateFile = file => {
+            const config = nearestConfig(path.dirname(file));
+            return config !== undefined && fs.realpathSync(config) === templateConfig;
+          };
+          const sources = fs.readFileSync(process.env.FILES, 'utf8').split('\0').filter(file => file.length > 0);
+
+          const write = (name, files) => fs.writeFileSync(path.join(folder, name), files.map(file => `${file}\0`).join(''));
+          fs.mkdirSync(folder, { recursive: true });
+          write('template-files', sources.filter(isTemplateFile));
+          write('repository-files', sources.filter(file => !isTemplateFile(file)));
+          // Every project whose own config is used and that has a lock file is installed, one per line.
+          core.setOutput('npm-projects', projects.filter(project =>
+            usesTemplateConfig.get(project) === false && isFile(path.join(project, 'package-lock.json'))).join('\n'));
+
+    # npm's registry, retries and certificate come from the job-wide configuration the npm-install action sets. The tool
+    # install does not prefer npm's offline cache: it has no lock file, so an out-of-date cached package list makes it fail
+    # on a newer version.
+    # A repository's own config is installed first, from its committed lock file. A lock file must only resolve from
+    # registry.npmjs.org (developer machines enforce this through credfeto/credfeto-global-pre-commit#402), and npm
+    # redirects those URLs to the configured registry by default.
+    - name: "Install Stylelint"
+      shell: bash
+      run: | # zizmor: ignore[adhoc-packages] only action.yml is distributed, so no lockfile ships; the inputs pin them
+        mapfile -t projects <<< "$NPM_PROJECTS"
+        for project in "${projects[@]}"; do
+          if [ -n "$project" ]; then
+            (
+              cd "$project" || exit 1
+              npm ci --ignore-scripts --no-audit --no-fund
+            ) || exit 1
+          fi
+        done
+        npm install --prefix "$RUNNER_TEMP/lint-stylelint/npm" --ignore-scripts --no-audit --no-fund --no-save \
+          "stylelint@$VERSION" "stylelint-config-standard@$CONFIG_STANDARD_VERSION"
+        echo "ℹ️ Installed Stylelint $("$RUNNER_TEMP/lint-stylelint/npm/node_modules/.bin/stylelint" --version)"
+      env:
+        VERSION: "${{inputs.version}}"
+        CONFIG_STANDARD_VERSION: "${{inputs.config-standard-version}}"
+        NPM_PROJECTS: "${{steps.files.outputs.npm-projects}}"
+
+    # Each file is linted against its nearest config. --config-basedir is given only for the files that use the template's
+    # config, so its "extends" resolves stylelint-config-standard from the temporary install; a repository's own config
+    # resolves its "extends" and "plugins" from its own folder. Stylelint fails when .stylelintignore covers every file it
+    # is given, unless --allow-empty-input is set.
+    # A path starting with - is given as ./-, so it is never read as an option; -- is not enough, because Stylelint still
+    # rejects a name such as -c=x.css after it.
+    # Both runs always happen, so problems in the second are reported even when the first fails.
+    - name: "Run Stylelint"
+      shell: bash
+      run: |
+        stylelint="$RUNNER_TEMP/lint-stylelint/npm/node_modules/.bin/stylelint"
+        status=0
+        sed -z 's#^-#./-#' "$RUNNER_TEMP/lint-stylelint/template-files" \
+          | xargs -0 -r -- "$stylelint" --allow-empty-input --config-basedir "$RUNNER_TEMP/lint-stylelint/npm" \
+          || status=1
+        sed -z 's#^-#./-#' "$RUNNER_TEMP/lint-stylelint/repository-files" \
+          | xargs -0 -r -- "$stylelint" --allow-empty-input \
+          || status=1
+        exit "$status"
+
+    - name: "Remove Stylelint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-stylelint"
