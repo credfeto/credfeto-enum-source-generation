@@ -65,11 +65,6 @@ inputs:
     description: "Folder where SQL Files live"
     required: false
 
-  # GENERAL
-  github-token:
-    description: "Github Token"
-    required: true
-
   # DEPLOYMENT
   project-to-publish:
     description: "Package (root) to deploy"
@@ -106,6 +101,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     ############################################################################################################
@@ -390,7 +386,6 @@ runs:
       uses: ./.github/actions/sql
       with:
         db-folder: "${{inputs.db-folder}}"
-        github-token: "${{inputs.github-token}}"
         dotnet-tool-tsqllint-version: "${{inputs.dotnet-tool-tsqllint-version}}"
 
     ############################################################################################################
