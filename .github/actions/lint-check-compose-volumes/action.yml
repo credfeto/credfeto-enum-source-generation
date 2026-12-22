@@ -1,0 +1,97 @@
+--- # Check the volume mount modes in the given compose files
+# Maintain in repo: funfair-server-template
+name: "Lint: check-compose-volumes"
+description: >-
+  Fails when a short-syntax volume entry (SOURCE:TARGET:MODE) in any of the given docker-compose or compose files has a
+  MODE that Docker does not recognise, most commonly :r typed in place of :ro
+
+inputs:
+  files:
+    description: "Path of a file that holds the compose files to check, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # A port of the global pre-commit check-compose-volumes script, which reads each file line by line with grep rather
+    # than parsing it as YAML: neither YAML syntax checking nor the compose-spec JSON schema, which treats the whole entry
+    # as a free-form string, catches a bad mode. A line is checked when it is a list item, optionally double-quoted, of
+    # the form SOURCE:/TARGET:MODE, where SOURCE and TARGET hold no double quote, colon or space and MODE is letters and
+    # commas starting with a letter, with nothing after it but spaces; [[:space:]] is written out as its ASCII
+    # characters. MODE is split on commas as the script's IFS=, loop splits it, which drops one trailing empty field, so
+    # ro, passes while ro,,rw does not, and every part must be a valid mode. A file that cannot be read is skipped, as
+    # the script's grep || continue skips it. Valid modes: https://docs.docker.com/reference/compose-file/services/#short-syntax-5
+    - name: "Check compose volume modes"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FILES: "${{inputs.files}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          // Sort order: alphabetical, ascending, case-insensitive, lower case first
+          const validModes = new Set([
+            'cached',
+            'consistent',
+            'delegated',
+            'nocopy',
+            'private',
+            'relabel',
+            'ro',
+            'rprivate',
+            'rshared',
+            'rslave',
+            'rw',
+            'shared',
+            'slave',
+            'z',
+            'Z',
+          ]);
+
+          const entry =
+            /^[ \t\n\v\f\r]*-[ \t\n\v\f\r]*"?[^": \t\n\v\f\r]+:\/[^": \t\n\v\f\r]+:([A-Za-z][A-Za-z,]*)"?[ \t\n\v\f\r]*$/;
+
+          const isValidMode = (mode) => {
+            const tokens = mode.split(',');
+            if (tokens.at(-1) === '') {
+              tokens.pop();
+            }
+
+            return tokens.every((token) => validModes.has(token));
+          };
+
+          const composeFiles = fs.readFileSync(process.env.FILES, 'utf8').split('\0').filter(Boolean);
+
+          let failures = 0;
+
+          for (const file of composeFiles) {
+            let content;
+            try {
+              content = fs.readFileSync(file, 'utf8');
+            } catch (error) {
+              core.warning(`⚠️ Cannot read ${file}, so it was not checked: ${error.message}`, { file });
+              continue;
+            }
+
+            content.split('\n').forEach((line, index) => {
+              const match = entry.exec(line);
+              if (match === null || isValidMode(match[1])) {
+                return;
+              }
+
+              const lineNumber = index + 1;
+              core.error(`${file}:${lineNumber}: invalid volume mount mode "${match[1]}"; did you mean "ro" or "rw"?`, {
+                file,
+                startLine: lineNumber,
+              });
+              failures++;
+            });
+          }
+
+          if (failures !== 0) {
+            core.setFailed(`❌ Found ${failures} invalid docker-compose volume mount mode(s)`);
+            return;
+          }
+
+          core.info(`✅ Every volume mount mode in ${composeFiles.length} compose file(s) is valid`);
