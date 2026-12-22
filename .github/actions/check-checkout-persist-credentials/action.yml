@@ -5,6 +5,7 @@ description: "Fails if an actions/checkout step in any workflow or local composi
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Check checkout steps set persist-credentials"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
