@@ -1,0 +1,39 @@
+--- # Lint the repository, except .github, with ansible-lint
+# Maintain in repo: funfair-server-template
+name: "Lint: ansible-lint"
+description: >-
+  Installs a pinned ansible-lint from PyPI into a virtual environment and lints the whole repository except .github
+  with the repository's configuration. Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  # version-source: pypi:ansible-lint
+  version:
+    description: "ansible-lint version to install from PyPI"
+    required: false
+    default: "26.11.1"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Install ansible-lint"
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/lint-ansible-lint/venv"
+        "$RUNNER_TEMP/lint-ansible-lint/venv/bin/pip" install --quiet --disable-pip-version-check "ansible-lint==$VERSION"
+        "$RUNNER_TEMP/lint-ansible-lint/venv/bin/ansible-lint" --version
+      env:
+        VERSION: "${{inputs.version}}"
+
+    # As the global pre-commit hook does (ansible-lint -v --force-color --exclude .github, with pass_filenames: false
+    # and always_run: true), the whole project except .github is linted on every run rather than the selected files;
+    # ansible-lint runs from the workspace root so the root .ansible-lint configuration still applies.
+    - name: "Run ansible-lint"
+      shell: bash
+      run: |
+        PATH="$RUNNER_TEMP/lint-ansible-lint/venv/bin:$PATH" ansible-lint -v --force-color --exclude .github
+
+    - name: "Remove ansible-lint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-ansible-lint"
