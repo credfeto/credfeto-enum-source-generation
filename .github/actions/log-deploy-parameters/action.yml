@@ -36,6 +36,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "Log parameters"
       shell: bash
