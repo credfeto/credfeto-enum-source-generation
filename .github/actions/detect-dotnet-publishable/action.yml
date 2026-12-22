@@ -44,6 +44,7 @@ outputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "Detect publishable project and platforms"
       id: detect
