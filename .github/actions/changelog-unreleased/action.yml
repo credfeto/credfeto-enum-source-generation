@@ -39,18 +39,46 @@ runs:
             process.stdout.write(`::stop-commands::${token}\n${text}\n::${token}::\n`);
           };
 
-          const timeoutMinutes = Number(process.env.CHANGELOG_TOOL_TIMEOUT_MINUTES);
+          const timeoutText = process.env.CHANGELOG_TOOL_TIMEOUT_MINUTES.trim();
+          if (!/^[1-9][0-9]*$/.test(timeoutText)) {
+            core.setFailed('❌ timeout-minutes must be a positive integer');
+            return;
+          }
+
+          const timeoutMinutes = Number(timeoutText);
+          // execFileSync's own timeout only sends SIGTERM, so a tool that ignores it would run on until the job's
+          // limit; timeout's --kill-after sends SIGKILL 30 seconds later. timeout-minutes is checked above to be a
+          // positive integer, so timeout never gets 0, which it would treat as no limit
+          const deadline = Date.now() + timeoutMinutes * 60 * 1000;
           let output;
           try {
-            // The output is captured, never echoed live, and the run is stopped after timeoutMinutes minutes.
+            // The output is captured, never echoed live.
             output = execFileSync(
-              'dotnet',
-              ['tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released'],
-              { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMinutes * 60 * 1000 },
+              'timeout',
+              [
+                '--kill-after=30s', `${timeoutMinutes}m`,
+                'dotnet', 'tool', 'run', '--allow-roll-forward', 'changelog', '--changelog', process.env.CHANGELOG_FILE, '--un-released',
+              ],
+              { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
             );
           } catch (error) {
             printUntrusted(`${error.stdout ?? ''}\n${error.stderr ?? ''}`);
-            const reason = error.code === 'ETIMEDOUT' ? ` (timed out after ${timeoutMinutes} minutes)` : '';
+            // timeout exits 124 when the tool stopped on SIGTERM; when --kill-after fires it signals its whole process
+            // group, so it is killed by SIGKILL itself (137 where it exits instead). It exits 125 when it fails, and
+            // 126 or 127 when dotnet cannot be run. A process that could not be started at all (ENOENT, EACCES) has
+            // neither a signal nor a status, so error.code is reported then. A SIGKILL before the deadline came from
+            // elsewhere (the OOM killer, a cancelled run), so it is reported as a signal rather than a timeout
+            const killed = error.signal === 'SIGKILL' || error.status === 137;
+            let reason = '';
+            if (error.status === 124 || (killed && Date.now() >= deadline)) {
+              reason = ` (timed out after ${timeoutMinutes} minutes)`;
+            } else if (error.signal) {
+              reason = ` (stopped by signal ${error.signal})`;
+            } else if (error.status === 125 || error.status === 126 || error.status === 127) {
+              reason = ` (could not be started, timeout exit code ${error.status})`;
+            } else if (error.status == null) {
+              reason = ` (could not be started, ${error.code})`;
+            }
             core.setFailed(`❌ Changelog tool failed to read the [Unreleased] section${reason}`);
             return;
           }
