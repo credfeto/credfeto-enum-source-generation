@@ -1,0 +1,44 @@
+--- # Lint the given Markdown files with markdownlint
+# Maintain in repo: funfair-server-template
+name: "Lint: markdownlint"
+description: >-
+  Installs a pinned markdownlint-cli from npm into a temporary folder and lints the given Markdown files. Needs Node and
+  npm from an earlier npm-install step (or a runner that has them), and uses the npm configuration that step sets
+
+inputs:
+  files:
+    description: "Path of a file that holds the Markdown files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: npm:markdownlint-cli
+  version:
+    description: "markdownlint-cli version to install from npm"
+    required: false
+    default: "0.50.1"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # npm's registry, retries and certificate come from the job-wide configuration the npm-install action sets. The tool
+    # install does not prefer npm's offline cache: it has no lock file, so an out-of-date cached package list makes it fail
+    # on a newer version.
+    - name: "Install markdownlint-cli"
+      shell: bash
+      run: | # zizmor: ignore[adhoc-packages] only action.yml is distributed, so no lockfile ships; the version input pins it
+        npm install --prefix "$RUNNER_TEMP/lint-markdownlint/npm" --ignore-scripts --no-audit --no-fund --no-save \
+          "markdownlint-cli@$VERSION"
+        echo "ℹ️ Installed markdownlint-cli $("$RUNNER_TEMP/lint-markdownlint/npm/node_modules/.bin/markdownlint" --version)"
+      env:
+        VERSION: "${{inputs.version}}"
+
+    # The repository's .markdownlint.yml and .markdownlintignore are found in the working folder.
+    - name: "Run markdownlint"
+      shell: bash
+      run: xargs -0 -r -a "$FILES" -- "$RUNNER_TEMP/lint-markdownlint/npm/node_modules/.bin/markdownlint" --
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove markdownlint-cli"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-markdownlint"
