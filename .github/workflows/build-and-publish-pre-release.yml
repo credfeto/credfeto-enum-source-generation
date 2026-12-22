@@ -91,6 +91,7 @@ jobs:
       PRERELEASE_BAGET_CACHE: ""
       RELEASE_BAGET_CACHE: ""
 
+    # Sort order: execution order
     steps:
       # Every later step in this job that uses a secret or allocates reuses this condition through the *trusted-run
       # alias, so the trust test is written once. "Initialise Workspace" spells it out because it adds a runner test.
@@ -269,8 +270,8 @@ jobs:
       RELEASE_OR_HOTFIX_HEAD: >-
         ${{startsWith(github.head_ref, 'release/')
         || startsWith(github.head_ref, 'hotfix/')}}
-      # Which NPM Registry to use
-      NPM_REGISTRY: "${{vars.NPM_REGISTRY}}"
+      # Certificate of the npm cache; the registry comes only from the npm cache (vars.NPM_CACHE), which
+      # setup-build-cache puts in env.NPM_REGISTRY on a self-hosted runner with the cache in use
       NPM_CACHE_CERT: "${{vars.NPM_CACHE_CERT}}"
       # Nuget caching
       USE_NUGET_CACHE: "${{vars.USE_NUGET_CACHE}}"
@@ -278,6 +279,7 @@ jobs:
       PRERELEASE_BAGET_CACHE: ""
       RELEASE_BAGET_CACHE: ""
 
+    # Sort order: execution order
     steps:
       # Failing here, rather than skipping the job, stops a run with no build version satisfying
       # the required build-pre-release check. No later step has a status check function in its
@@ -331,10 +333,8 @@ jobs:
             echo "TMP=$RUNNER_TEMP"
           } >> "$GITHUB_ENV"
 
-      # A fork pull request's checkout does not keep github.token in the git config: nothing later in
-      # the job uses git credentials, and the token would be writable if the repository sends write
-      # tokens to fork pull request workflows. This is defence in depth, not a boundary: a fork can
-      # edit its own copy of this workflow, so that repository setting must stay off.
+      # This job's token has write scopes and third-party actions run after checkout, so the token is
+      # never kept in the git config; nothing later in the job uses git credentials.
       - name: "Checkout Source"
         if: env.SKIP_BUILD != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -343,7 +343,7 @@ jobs:
           clean: true
           fetch-depth: 0
           fetch-tags: true
-          persist-credentials: "${{env.IS_FORK_PR != 'true'}}"
+          persist-credentials: false
 
       - name: "Setup Build Cache"
         if: env.SKIP_BUILD != 'true'
