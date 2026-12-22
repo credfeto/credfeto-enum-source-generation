@@ -13,6 +13,7 @@ outputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
     - name: "Generate temporary filename"
       id: generate-filename
