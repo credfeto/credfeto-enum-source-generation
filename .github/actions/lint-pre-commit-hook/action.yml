@@ -1,0 +1,82 @@
+--- # Run one read-only check from pre-commit-hooks on the given files
+# Maintain in repo: funfair-server-template
+name: "Lint: pre-commit-hook"
+description: >-
+  Installs pinned pre-commit-hooks from PyPI into a virtual environment, through lint-pre-commit-hooks-install, and runs
+  one of its read-only checks on the given files. Needs Python from an earlier python-install step (or a runner that has
+  it)
+
+inputs:
+  args:
+    description: >-
+      Extra arguments for the hook, separated by spaces, given before the files (for example --unsafe for check-yaml).
+      They are split on spaces only, never expanded by a shell
+    required: false
+    default: ""
+  files:
+    description: "Path of a file that holds the files to check, each followed by a NUL, as select-files writes it"
+    required: true
+  hook:
+    description: >-
+      The pre-commit-hooks check to run, as the global pre-commit hook's entry names it: one of
+      check-executables-have-shebangs, check-json, check-shebang-scripts-are-executable, check-toml, check-xml,
+      check-yaml or detect-private-key. The fixers change the files they are given, so they run through
+      lint-pre-commit-hooks-fixer instead
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Only the read-only checks are accepted, so a fixer cannot change the checkout and no other path can be run. The
+    # folder named here is the only one the last step removes.
+    - name: "Check the hook"
+      id: hook
+      shell: bash
+      run: |
+        # Sort order: alphabetical, ascending, case-insensitive
+        case "$HOOK" in
+          check-executables-have-shebangs | \
+            check-json | \
+            check-shebang-scripts-are-executable | \
+            check-toml | \
+            check-xml | \
+            check-yaml | \
+            detect-private-key)
+            ;;
+          *)
+            echo "::error::❌ The hook must be one of the read-only pre-commit-hooks checks this action runs"
+            exit 1
+            ;;
+        esac
+
+        echo "folder=lint-pre-commit-hook-$HOOK" >> "$GITHUB_OUTPUT"
+      env:
+        HOOK: "${{inputs.hook}}"
+
+    - name: "Install pre-commit-hooks"
+      id: install
+      uses: ./.github/actions/lint-pre-commit-hooks-install
+      with:
+        folder: "${{steps.hook.outputs.folder}}"
+        hook: "${{inputs.hook}}"
+
+    # The checks only read the files, so they run from the workspace root, where git finds the checkout and the paths
+    # select-files gives open as given. The -- only ends the options, so a file name cannot be read as one.
+    - name: "Run the hook"
+      shell: bash
+      run: |
+        read -r -a extra <<< "$ARGS"
+        xargs -0 -r -a "$FILES" -- "$BIN/$HOOK" "${extra[@]}" --
+      env:
+        ARGS: "${{inputs.args}}"
+        BIN: "${{steps.install.outputs.bin}}"
+        FILES: "${{inputs.files}}"
+        HOOK: "${{inputs.hook}}"
+
+    - name: "Remove pre-commit-hooks"
+      if: always() && steps.hook.outputs.folder != ''
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/$FOLDER"
+      env:
+        FOLDER: "${{steps.hook.outputs.folder}}"
