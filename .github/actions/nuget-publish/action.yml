@@ -42,6 +42,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     # Composite actions do not enforce required inputs, and a missing or misspelt value would otherwise skip the
