@@ -1,0 +1,192 @@
+--- # Look up the latest active .NET SDK version and compare it with the one defined in src/global.json
+# Maintain in repo: funfair-server-template
+name: "DotNet SDK Version"
+description: "Finds the latest active .NET SDK version, reads the current one from src/global.json and reports whether the latest is newer"
+
+outputs:
+  LATEST_RELEASE_VERSION:
+    description: "Latest active .NET SDK version"
+    value: "${{steps.sdk-version.outputs.LATEST_RELEASE_VERSION}}"
+  CURRENT_VERSION:
+    description: "Current .NET SDK version defined in src/global.json"
+    value: "${{steps.sdk-version.outputs.CURRENT_VERSION}}"
+  NEW_VERSION:
+    description: "true when the latest version is newer than the current one, otherwise false"
+    value: "${{steps.sdk-version.outputs.NEW_VERSION}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Get latest available dotnet version and compare"
+      id: sdk-version
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          const releasesIndexUrl = 'https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json';
+          // One attempt plus five retries, each capped at 120 seconds, all within 600 seconds.
+          const attempts = 6;
+          const retryDeadline = Date.now() + 600000;
+
+          const downloadReleasesIndex = async () => {
+            let lastError = new Error('no download attempt was made');
+            for (let attempt = 1; attempt <= attempts && Date.now() < retryDeadline; attempt++) {
+              try {
+                const response = await fetch(releasesIndexUrl, { signal: AbortSignal.timeout(120000) });
+                if (!response.ok) {
+                  throw new Error(`HTTP ${response.status}`);
+                }
+
+                return await response.json();
+              } catch (error) {
+                lastError = error;
+                core.info(`⚠️ Attempt ${attempt} to download releases-index.json failed: ${error.message}`);
+              }
+            }
+
+            throw lastError;
+          };
+
+          const channelParts = release => String(release['channel-version']).split('.').map(Number);
+          const compareChannels = (a, b) => {
+            const aParts = channelParts(a);
+            const bParts = channelParts(b);
+            for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
+              if (aParts[i] !== bParts[i]) {
+                return aParts[i] - bParts[i];
+              }
+            }
+
+            return aParts.length - bParts.length;
+          };
+
+          let latest;
+          try {
+            const releasesIndex = await downloadReleasesIndex();
+            const active = releasesIndex['releases-index']
+              .filter(release => release['support-phase'] === 'active')
+              .sort(compareChannels);
+            latest = active.length === 0 ? undefined : active[active.length - 1]['latest-sdk'];
+          } catch (error) {
+            core.setFailed(`❌ Failed to download releases-index.json or read the latest active .NET SDK version from it: ${error.message}`);
+            return;
+          }
+
+          if (typeof latest !== 'string' || latest === '') {
+            core.setFailed('❌ Failed to determine latest active .NET SDK version from releases-index.json');
+            return;
+          }
+
+          let current;
+          try {
+            const globalJson = JSON.parse(fs.readFileSync(path.join(process.env.GITHUB_WORKSPACE, 'src', 'global.json'), 'utf8'));
+            current = globalJson?.sdk?.version;
+          } catch {
+            current = undefined;
+          }
+
+          if (typeof current !== 'string') {
+            core.setFailed('❌ Failed to read sdk.version from src/global.json (file missing, invalid JSON, or sdk.version missing or null)');
+            return;
+          }
+
+          if (/[\r\n]/.test(current)) {
+            core.setFailed('❌ src/global.json sdk.version must not contain newlines');
+            return;
+          }
+
+          // Validate before logging, so a malformed value from the download is never written to the log.
+          if (!/^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$/.test(latest)) {
+            core.setFailed('❌ Latest SDK version from releases-index.json must be MAJOR.MINOR.PATCH[-PRERELEASE]');
+            return;
+          }
+
+          core.info(`Latest available SDK: ${latest} (current: ${current})`);
+
+          const isNumeric = value => /^[0-9]+$/.test(value);
+
+          // Version-sort order for the MAJOR.MINOR.PATCH core: numeric segments compare numerically.
+          const compareCores = (a, b) => {
+            const aParts = a.split('.');
+            const bParts = b.split('.');
+            for (let i = 0; i < Math.min(aParts.length, bParts.length); i++) {
+              const x = aParts[i];
+              const y = bParts[i];
+              if (x === y) {
+                continue;
+              }
+
+              if (isNumeric(x) && isNumeric(y)) {
+                if (BigInt(x) !== BigInt(y)) {
+                  return BigInt(x) > BigInt(y) ? 1 : -1;
+                }
+
+                continue;
+              }
+
+              return x > y ? 1 : -1;
+            }
+
+            return aParts.length - bParts.length;
+          };
+
+          const splitVersion = version => {
+            const dash = version.indexOf('-');
+            return dash === -1 ? { core: version, pre: '' } : { core: version.slice(0, dash), pre: version.slice(dash + 1) };
+          };
+
+          // semver precedence: a prerelease (11.0.100-rc.3) ranks below its release (11.0.100)
+          const semverGreaterThan = (a, b) => {
+            const left = splitVersion(a);
+            const right = splitVersion(b);
+            if (left.core !== right.core) {
+              return compareCores(left.core, right.core) > 0;
+            }
+
+            if (left.pre === right.pre) {
+              return false;
+            }
+
+            if (left.pre === '') {
+              return true;
+            }
+
+            if (right.pre === '') {
+              return false;
+            }
+
+            const leftIds = left.pre.split('.');
+            const rightIds = right.pre.split('.');
+            for (let i = 0; i < Math.min(leftIds.length, rightIds.length); i++) {
+              const x = leftIds[i];
+              const y = rightIds[i];
+              if (x === y) {
+                continue;
+              }
+
+              if (isNumeric(x) && isNumeric(y)) {
+                return BigInt(x) > BigInt(y);
+              }
+
+              if (isNumeric(x)) {
+                return false;
+              }
+
+              if (isNumeric(y)) {
+                return true;
+              }
+
+              // Plain comparison is UTF-16 code unit order, which matches C-locale byte order for these ASCII identifiers.
+              return x > y;
+            }
+
+            return leftIds.length > rightIds.length;
+          };
+
+          core.info(`Current: ${current}, Latest: ${latest}`);
+          core.setOutput('LATEST_RELEASE_VERSION', latest);
+          core.setOutput('CURRENT_VERSION', current);
+          core.setOutput('NEW_VERSION', semverGreaterThan(latest, current) ? 'true' : 'false');
