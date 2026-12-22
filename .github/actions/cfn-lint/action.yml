@@ -1,7 +1,9 @@
 --- # Action: Run Cloud Formation Linter
 # Maintain in repo: funfair-server-template
 name: "Run Cloud Formation Linter"
-description: "Installs cfn-lint via pip and lints a CloudFormation template"
+description: >-
+  Installs pinned cfn-lint from PyPI, through cfn-lint-install, and lints a CloudFormation template. Needs Python from
+  an earlier python-install step (or a runner that has it)
 
 inputs:
   template:
@@ -10,35 +12,33 @@ inputs:
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
-    - name: "Setup Python"
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version: "3.13"
-
+    # Concurrent deployments can share a runner, so each run gets its own folder under the shared base folder. The paths
+    # also go to the job's environment, so the cleanup finds them even when the install fails.
     - name: "Set cfn-lint venv path"
+      id: venv
       shell: bash
       run: |
-        VENV_BASE="$RUNNER_TEMP/cfn-lint"
-        VENV_RUN="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+        VENV_RUN="cfn-lint/$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
         {
-          echo "CFN_LINT_VENV_BASE=$VENV_BASE"
-          echo "CFN_LINT_VENV=$VENV_BASE/$VENV_RUN"
+          echo "CFN_LINT_VENV_BASE=$RUNNER_TEMP/cfn-lint"
+          echo "CFN_LINT_VENV=$RUNNER_TEMP/$VENV_RUN"
         } >> "$GITHUB_ENV"
+        echo "venv=$VENV_RUN" >> "$GITHUB_OUTPUT"
 
-    - name: "Create cfn-lint virtual environment"
-      shell: bash
-      run: |
-        mkdir -p "$(dirname "$CFN_LINT_VENV")"
-        python -m venv "$CFN_LINT_VENV"
-        echo "cfn-lint==1.59.0" >"$CFN_LINT_VENV/requirements.txt"
-        "$CFN_LINT_VENV/bin/pip" install --quiet -r "$CFN_LINT_VENV/requirements.txt"
+    - name: "Install cfn-lint"
+      id: install
+      uses: ./.github/actions/cfn-lint-install
+      with:
+        venv: "${{steps.venv.outputs.venv}}"
 
     - name: "Run Cloud Formation Linter"
       shell: bash
       run: |
-        "$CFN_LINT_VENV/bin/cfn-lint" --info --include-checks I --template "$TEMPLATE"
+        "$CFN_LINT" --info --include-checks I --template "$TEMPLATE"
       env:
+        CFN_LINT: "${{steps.install.outputs.path}}"
         TEMPLATE: "${{inputs.template}}"
 
     - name: "Cleanup cfn-lint virtual environment"
