@@ -33,6 +33,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "Add offsets for direct connections"
