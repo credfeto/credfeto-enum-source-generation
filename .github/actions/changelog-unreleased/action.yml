@@ -19,6 +19,7 @@ outputs:
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Read changelog Unreleased section"
       id: read
