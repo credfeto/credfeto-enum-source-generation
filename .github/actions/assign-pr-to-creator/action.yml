@@ -14,6 +14,7 @@ inputs:
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Find PR Creator"
       id: creator
