@@ -1,0 +1,56 @@
+--- # Lint the given composite actions with composite-action-lint
+# Maintain in repo: funfair-server-template
+name: "Lint: composite-action-lint"
+description: "Builds a pinned composite-action-lint with go install and lints the given composite action files"
+
+inputs:
+  files:
+    description: "Path of a file that holds the composite action files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: go-module:github.com/bettermarks/composite-action-lint
+  version:
+    description: "composite-action-lint release version to install, without the leading v"
+    required: false
+    default: "0.1.0"
+  # version-source: github-tag:golang/go:go
+  go-version:
+    description: "Go toolchain version used to build composite-action-lint"
+    required: false
+    default: "1.27.5"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The repository has no go.sum to key a cache on, so caching is off.
+    - name: "Setup Go"
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version: "${{inputs.go-version}}"
+        cache: false
+
+    # go install checks every downloaded module against the Go checksum database.
+    - name: "Install composite-action-lint"
+      shell: bash
+      run: |
+        go install "github.com/bettermarks/composite-action-lint/cmd/composite-action-lint@v${VERSION}"
+        echo "ℹ️ Installed composite-action-lint $VERSION"
+      env:
+        VERSION: "${{inputs.version}}"
+        GOBIN: "${{runner.temp}}/lint-composite-action-lint/bin"
+        GOMODCACHE: "${{runner.temp}}/lint-composite-action-lint/go-mod"
+        GOCACHE: "${{runner.temp}}/lint-composite-action-lint/go-build"
+
+    - name: "Run composite-action-lint"
+      shell: bash
+      run: xargs -0 -r -a "$FILES" -- "$RUNNER_TEMP/lint-composite-action-lint/bin/composite-action-lint"
+      env:
+        FILES: "${{inputs.files}}"
+
+    # The Go module cache is written read-only, so it is made writable before it is removed.
+    - name: "Remove composite-action-lint"
+      if: always()
+      shell: bash
+      run: |
+        if [ -d "$RUNNER_TEMP/lint-composite-action-lint" ]; then chmod -R u+w "$RUNNER_TEMP/lint-composite-action-lint"; fi
+        rm -rf "$RUNNER_TEMP/lint-composite-action-lint"
