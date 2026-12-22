@@ -1,0 +1,46 @@
+--- # Lint the given CloudFormation templates with cfn-lint
+# Maintain in repo: funfair-server-template
+name: "Lint: cfn-lint"
+description: >-
+  Installs pinned cfn-lint from PyPI into a virtual environment, through cfn-lint-install, and lints the given
+  CloudFormation templates. Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the CloudFormation templates to lint, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Install cfn-lint"
+      id: install
+      uses: ./.github/actions/cfn-lint-install
+      with:
+        venv: "lint-cfn-lint/venv"
+
+    # When .cfnlintrc ignores every template it is given, cfn-lint reads a template from standard input instead and fails on
+    # the empty one. --list-templates names the templates that are left, or None when there are none, so only those are
+    # linted.
+    - name: "Run cfn-lint"
+      shell: bash
+      run: |
+        if ! templates="$(xargs -0 -r -a "$FILES" -- "$CFN_LINT" --list-templates -- < /dev/null)"; then
+          echo "$templates"
+          echo "::error::❌ cfn-lint could not list the selected CloudFormation templates"
+          exit 1
+        fi
+        if [ "$(sort -u <<< "$templates")" = "None" ]; then
+          echo "ℹ️ The cfn-lint configuration ignores every selected CloudFormation template; skipping cfn-lint"
+          exit 0
+        fi
+        grep -vxF None <<< "$templates" | xargs -d '\n' -- "$CFN_LINT" --
+      env:
+        CFN_LINT: "${{steps.install.outputs.path}}"
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove cfn-lint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-cfn-lint"
