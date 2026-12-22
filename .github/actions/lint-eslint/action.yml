@@ -22,7 +22,7 @@ inputs:
   parser-version:
     description: "@typescript-eslint/parser version to install from npm, for an ESLint flat config that requires it"
     required: false
-    default: "8.76.0"
+    default: "8.77.0"
   # TypeScript must stay inside @typescript-eslint/parser's TypeScript peer range, which the newest TypeScript release can
   # be outside.
   # version-source: npm-peer:typescript:fits:parser-version
