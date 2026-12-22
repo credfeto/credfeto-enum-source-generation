@@ -34,6 +34,7 @@ jobs:
       || vars.MAINTENANCE_ENVIRONMENT
       || 'ubuntu-latest'}}
 
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -142,6 +143,7 @@ jobs:
       BEHIND: "${{matrix.behind}}"
       DAYS_SINCE_UPDATE: "${{matrix.dayssinceupdate}}"
 
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
