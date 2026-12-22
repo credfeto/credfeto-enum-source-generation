@@ -5,6 +5,7 @@ description: "Rotates the local buildx build cache into place after a successful
 
 runs:
   using: composite
+  # Sort order: execution order
   steps:
     - name: "Move docker build cache"
       shell: bash
