@@ -1,0 +1,67 @@
+--- # Install the pinned pre-commit-hooks package into a virtual environment for one of its entry points
+# Maintain in repo: funfair-server-template
+name: "Lint: install pre-commit-hooks"
+description: >-
+  Installs pinned pre-commit-hooks from PyPI into a virtual environment in a folder under the runner's temporary folder,
+  and fails if the package has no entry point by the given name. It holds the only pin of pre-commit-hooks, which
+  lint-pre-commit-hook and lint-pre-commit-hooks-fixer install through it. The caller removes the folder when it ends.
+  Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  folder:
+    description: >-
+      Name of the folder under the runner's temporary folder to create the virtual environment in: lower-case letters
+      and hyphens only, so it cannot leave the temporary folder
+    required: true
+  hook:
+    description: "The pre-commit-hooks entry point the caller runs, as the global pre-commit hook's entry names it"
+    required: true
+  # version-source: pypi:pre-commit-hooks
+  version:
+    description: "pre-commit-hooks version to install from PyPI"
+    required: false
+    default: "6.0.0"
+
+outputs:
+  bin:
+    description: "Path of the virtual environment's bin folder, which holds the hook"
+    value: "${{steps.install.outputs.bin}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The folder and hook names become parts of paths, so each must be a bare name, and the hook must be one the package
+    # installed.
+    - name: "Install pre-commit-hooks"
+      id: install
+      shell: bash
+      run: |
+        case "$FOLDER" in
+          "" | -* | *[!a-z-]*)
+            echo "::error::❌ The folder must be a bare name of lower-case letters and hyphens"
+            exit 1
+            ;;
+        esac
+
+        case "$HOOK" in
+          "" | -* | *[!a-z-]*)
+            echo "::error::❌ The hook must be a pre-commit-hooks entry name, such as check-json or end-of-file-fixer"
+            exit 1
+            ;;
+        esac
+
+        bin="$RUNNER_TEMP/$FOLDER/venv/bin"
+        python -m venv "$RUNNER_TEMP/$FOLDER/venv"
+        "$bin/pip" install --quiet --disable-pip-version-check "pre-commit-hooks==$VERSION"
+        if [ ! -x "$bin/$HOOK" ]; then
+          echo "::error::❌ pre-commit-hooks $VERSION has no $HOOK"
+          exit 1
+        fi
+
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+        echo "ℹ️ Installed pre-commit-hooks $VERSION"
+      env:
+        FOLDER: "${{inputs.folder}}"
+        HOOK: "${{inputs.hook}}"
+        VERSION: "${{inputs.version}}"
