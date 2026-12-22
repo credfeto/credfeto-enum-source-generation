@@ -1,0 +1,668 @@
+--- # Check the given *.db files that are BIND zone files with named-checkzone and the check-zone-names linter
+# Maintain in repo: funfair-server-template
+name: "Lint: check-zone-files"
+description: >-
+  Checks the given *.db files that are BIND zone files (the first line that is not blank or a ; comment is a $ORIGIN or
+  $TTL directive) with named-checkzone, installing it with apt when the runner has none, and checks the zone files in each
+  folder together with the check-zone-names linter. Other *.db files are left alone, and when none of the files is a
+  zone file nothing is installed or checked. Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the *.db files to check, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # Finds whether any selected file is a zone file before anything is installed, so a repository whose *.db files are
+    # all something else, such as a SQLite fixture, needs no named-checkzone and the rest of the action is skipped.
+    # zone_origin is a verbatim copy of the function of that name in the check-zone-files script below, because the
+    # vendored scripts have no way to run the zone-file test on its own; keep the two in step.
+    - name: "Find zone files"
+      id: zone-files
+      shell: bash
+      run: |
+        # zone_origin <file>
+        # Prints the file's $ORIGIN (nothing when it has none) and succeeds when the
+        # file is a zone file; fails without printing anything otherwise.
+        zone_origin() {
+            awk '
+                { sub(/\r$/, "") }
+                /^[ \t]*(;.*)?$/ { next }
+                !started {
+                    started = 1
+                    directive = toupper($1)
+                    if (directive != "$ORIGIN" && directive != "$TTL") {
+                        status = 1
+                        exit
+                    }
+                }
+                toupper($1) == "$ORIGIN" { print $2; exit }
+                $1 !~ /^\$/ { exit }
+                END {
+                    if (!started) {
+                        status = 1
+                    }
+                    exit status
+                }
+            ' "$1"
+        }
+
+        found=false
+        mapfile -d '' -t selected < "$FILES"
+        for file in "${selected[@]}"; do
+          if [ -f "$file" ] && zone_origin "$file" > /dev/null; then
+            found=true
+            break
+          fi
+        done
+
+        if [ "$found" = true ]; then
+          echo "ℹ️ Found a BIND zone file among the selected *.db files"
+        else
+          echo "✅ None of the selected *.db files is a BIND zone file; nothing to check"
+        fi
+        echo "found=$found" >> "$GITHUB_OUTPUT"
+      env:
+        FILES: "${{inputs.files}}"
+
+    # The hook skips the syntax check with a notice when named-checkzone is missing; CI installs it instead, so the check
+    # is never weaker than on a machine that has it. The runner's own named-checkzone is used when it has one, so only a
+    # runner without it, such as a GitHub-hosted one, needs apt and sudo. Either way the version comes from the runner's
+    # distribution, so it is not pinned.
+    - name: "Install named-checkzone"
+      if: steps.zone-files.outputs.found == 'true'
+      shell: bash
+      run: |
+        if ! command -v named-checkzone; then
+          echo "ℹ️ named-checkzone is not on this runner; installing bind9-utils"
+          if ! { sudo apt-get update && sudo apt-get install --yes --no-install-recommends bind9-utils && command -v named-checkzone; }; then
+            echo "::error::❌ named-checkzone is missing and could not be installed from the bind9-utils package"
+            exit 1
+          fi
+        fi
+
+    # A port of the global pre-commit check-zone-files hook. Its three scripts, check-zone-files, check-zone-names and
+    # zone_files.py (the last two vendored from credfeto/credfeto-dns), are written out unchanged under the runner's
+    # temporary folder and run as the hook runs them, because only action.yml is carried to other repositories. The
+    # heredoc delimiters are quoted, so the shell expands nothing in them. check-zone-files is called once with every
+    # selected file rather than through xargs, which could split the list over several runs, each building its own set of
+    # zones, so check-zone-names and the same-zone-in-two-files check would miss problems across the split. A file name
+    # after the script's name is never read as an option by sh, and check-zone-files takes no options.
+    - name: "Check zone files"
+      if: steps.zone-files.outputs.found == 'true'
+      shell: bash
+      run: |
+        dir="$RUNNER_TEMP/lint-check-zone-files"
+        mkdir -p "$dir"
+
+        cat > "$dir/check-zone-files" <<'CHECK_ZONE_FILES'
+        #!/bin/sh
+        # Checks staged BIND zone files: *.db files whose first line that is not
+        # blank or a ; comment is a $ORIGIN or $TTL directive. Any other *.db file
+        # (SQLite, Berkeley DB and so on) is left alone.
+        #
+        # Each zone file is checked with named-checkzone when it is installed; it is
+        # optional, so when it is missing the syntax check is skipped with a notice
+        # rather than failing. The zone files staged in each directory are then
+        # checked together with check-zone-names (vendored from credfeto-dns), which
+        # needs the whole set to compare a parent zone with its sub-zones.
+        #
+        # The zone name comes from the file's $ORIGIN, or else from its file name
+        # minus .db. check-zone-names names zones from file names, so it is run
+        # against a temporary directory of links named <zone>.db, which also keeps
+        # it from reading unstaged or non-zone *.db files beside the staged ones.
+
+        SCRIPT_DIR=$(dirname "$0")
+
+        WORK_DIR=$(mktemp -d "${TMPDIR:-/tmp}/check-zone-files.XXXXXXXXXX") || {
+            printf '\n\033[31m✗\033[0m %s\n' "check-zone-files: mktemp failed" >&2
+            exit 1
+        }
+        trap 'rm -rf "$WORK_DIR"' EXIT
+        # dash runs no EXIT trap for a signal that kills it, so an interrupt exits
+        # through the EXIT trap instead.
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+
+        # One line per directory with staged zone files; the line number names the
+        # directory's link folder under WORK_DIR.
+        DIR_LIST="$WORK_DIR/dirs"
+        : >"$DIR_LIST"
+
+        # zone_origin <file>
+        # Prints the file's $ORIGIN (nothing when it has none) and succeeds when the
+        # file is a zone file; fails without printing anything otherwise.
+        zone_origin() {
+            awk '
+                { sub(/\r$/, "") }
+                /^[ \t]*(;.*)?$/ { next }
+                !started {
+                    started = 1
+                    directive = toupper($1)
+                    if (directive != "$ORIGIN" && directive != "$TTL") {
+                        status = 1
+                        exit
+                    }
+                }
+                toupper($1) == "$ORIGIN" { print $2; exit }
+                $1 !~ /^\$/ { exit }
+                END {
+                    if (!started) {
+                        status = 1
+                    }
+                    exit status
+                }
+            ' "$1"
+        }
+
+        # link_dir <directory>
+        # Prints the link folder for <directory>, creating it on first use.
+        link_dir() {
+            INDEX=$(grep -Fxn -- "$1" "$DIR_LIST" | head -n 1 | cut -d: -f1)
+            if [ -z "$INDEX" ]; then
+                printf '%s\n' "$1" >>"$DIR_LIST"
+                INDEX=$(wc -l <"$DIR_LIST" | tr -d ' ')
+                mkdir "$WORK_DIR/$INDEX" || return 1
+            fi
+            printf '%s' "$WORK_DIR/$INDEX"
+        }
+
+        FAILED=0
+        CHECKZONE_STATE=unknown
+
+        for FILE in "$@"; do
+            [ -f "$FILE" ] || continue
+            ORIGIN=$(zone_origin "$FILE") || continue
+
+            if [ -n "$ORIGIN" ]; then
+                ZONE=$ORIGIN
+            else
+                ZONE=$(basename -- "$FILE" .db)
+            fi
+            ZONE=$(printf '%s' "${ZONE%.}" | tr '[:upper:]' '[:lower:]')
+            case "$ZONE" in
+                '' | *[!a-z0-9._-]*)
+                    printf '\n\033[31m✗\033[0m %s\n' "Invalid zone name in a BIND zone file:" >&2
+                    printf '  %s: zone name "%s" (from its %s line or file name) is not a valid domain name\n' "$FILE" "$ZONE" "\$ORIGIN" >&2
+                    FAILED=1
+                    continue
+                    ;;
+            esac
+
+            if [ "$CHECKZONE_STATE" = unknown ]; then
+                if command -v named-checkzone >/dev/null 2>&1; then
+                    CHECKZONE_STATE=present
+                else
+                    CHECKZONE_STATE=missing
+                    printf '%s\n' "named-checkzone not installed; skipping the BIND zone syntax check (install bind9-utils or bind to enable it)"
+                fi
+            fi
+
+            if [ "$CHECKZONE_STATE" = present ]; then
+                if ! OUTPUT=$(named-checkzone "$ZONE" "$FILE" 2>&1); then
+                    printf '\n\033[31m✗\033[0m %s\n' "named-checkzone rejected ${FILE} (zone ${ZONE}); fix the errors it reports:" >&2
+                    printf '%s\n' "$OUTPUT" | sed 's/^/  /' >&2
+                    FAILED=1
+                fi
+            fi
+
+            LINKS=$(link_dir "$(dirname -- "$FILE")") || {
+                printf '\n\033[31m✗\033[0m %s\n' "check-zone-files: could not create a link folder in $WORK_DIR" >&2
+                exit 1
+            }
+            if [ -e "$LINKS/$ZONE.source" ]; then
+                printf '\n\033[31m✗\033[0m %s\n' "Two BIND zone files define the same zone:" >&2
+                printf '  %s: zone %s is also defined by %s; keep each zone in one file\n' "$FILE" "$ZONE" "$(cat "$LINKS/$ZONE.source")" >&2
+                FAILED=1
+                continue
+            fi
+            printf '%s' "$FILE" >"$LINKS/$ZONE.source"
+            case "$FILE" in
+                /*) TARGET=$FILE ;;
+                *) TARGET="$PWD/$FILE" ;;
+            esac
+            ln -s "$TARGET" "$LINKS/$ZONE.db"
+        done
+
+        if [ -s "$DIR_LIST" ]; then
+            if ! command -v python3 >/dev/null 2>&1; then
+                printf '\n\033[31m✗\033[0m %s\n' "check-zone-files: python3 not found on PATH; it runs check-zone-names" >&2
+                exit 1
+            fi
+            INDEX=1
+            while [ -d "$WORK_DIR/$INDEX" ]; do
+                # -B keeps a __pycache__ folder out of the hooks checkout.
+                python3 -B "$SCRIPT_DIR/check-zone-names" --zones "$WORK_DIR/$INDEX" || FAILED=1
+                INDEX=$((INDEX + 1))
+            done
+        fi
+
+        exit "$FAILED"
+        CHECK_ZONE_FILES
+
+        cat > "$dir/check-zone-names" <<'CHECK_ZONE_NAMES'
+        #!/usr/bin/env python3
+        # Vendored from credfeto/credfeto-dns scripts/check-zone-names at commit
+        # 571910fc432e60fd30299d4542a6bd28ddca3504; keep in step with that file
+        # rather than editing it here. Run through check-zone-files, which passes
+        # --zones a directory holding only the staged zone files.
+        """Fail if a zone holds a name that belongs in a sub-zone.
+
+        Four rules:
+
+        1. A forward zone's owner names are single labels below the zone. A name
+           such as nas-01.storage in lan. belongs in its own zone (storage.lan.).
+        2. When a host in a sub-zone (dns-06.dns.lan.) also has a flat name in the
+           parent zone (dns-06.lan.), the flat name is exactly one CNAME to the
+           sub-zone name and nothing else.
+        3. A name with a CNAME has exactly one CNAME and no other records. That
+           is what lets scripts/sync-zones import each file into an emptied zone
+           (Technitium refuses a CNAME next to any other record).
+        4. A sink zone (EMPTY_ZONES, e.g. internal.) holds only its SOA and NS
+           records at the apex. It exists so the local servers answer NXDOMAIN
+           for every name under it instead of forwarding them upstream; any
+           record in it would answer instead.
+        """
+
+        # The executable name uses kebab-case like the other scripts/ entry points.
+        # pylint: disable=invalid-name
+
+        from argparse import ArgumentParser
+
+        from zone_files import is_reverse_zone, run_check
+
+        ADDRESS_TYPES = frozenset({"A", "AAAA"})
+        # Zones that must hold nothing but their apex SOA and NS (rule 4).
+        EMPTY_ZONES = frozenset({"internal"})
+        EMPTY_ZONE_TYPES = frozenset({"SOA", "NS"})
+        NAME = "check-zone-names"
+
+
+        def is_below(name, zone_name):
+            """Whether name is strictly below zone_name."""
+            return name.endswith(f".{zone_name}")
+
+
+        def relative_labels(owner, zone_name):
+            """The owner's labels below the zone, or None if it is outside it."""
+            if owner == zone_name:
+                return []
+            if not is_below(owner, zone_name):
+                return None
+            return owner[: -len(zone_name) - 1].split(".")
+
+
+        def host_labels(labels):
+            """The labels left once leading _service/_attribute labels are dropped.
+
+            Names such as _sip._tcp or _acme-challenge.www are records about a
+            name, not separate hosts, so only what follows the underscore labels
+            counts towards the single-label rule.
+            """
+            index = 0
+            while index < len(labels) and labels[index].startswith("_"):
+                index += 1
+            return labels[index:]
+
+
+        def location(zone, record):
+            """The file:line prefix for a message about a record."""
+            return f"{zone.path}:{record.line}"
+
+
+        def multi_label_errors(zones):
+            """Report forward-zone owners that are more than one label deep."""
+            errors = []
+            for zone in zones:
+                if is_reverse_zone(zone):
+                    continue
+                reported = set()
+                for record in zone.records:
+                    labels = relative_labels(record.owner, zone.name)
+                    if labels is None:
+                        errors.append(
+                            f"{location(zone, record)}: {record.owner} is outside "
+                            f"the {zone.name} zone; move it to its own zone file"
+                        )
+                        continue
+                    labels = host_labels(labels)
+                    if len(labels) < 2 or record.owner in reported:
+                        continue
+                    reported.add(record.owner)
+                    sub_zone = ".".join(labels[1:]) + f".{zone.name}"
+                    errors.append(
+                        f"{location(zone, record)}: {record.owner} is a multi-label "
+                        f"name in the {zone.name} zone; move it to the {sub_zone} "
+                        f"zone (zones/{sub_zone[:-1]}.db) as {labels[0]}"
+                    )
+            return errors
+
+
+        def parent_zone(zone, zones):
+            """The nearest loaded zone that zone is strictly below, if any."""
+            parents = [other for other in zones if is_below(zone.name, other.name)]
+            return max(parents, key=lambda other: len(other.name), default=None)
+
+
+        def sub_zone_hosts(zone):
+            """The single-label owners in zone that have A/AAAA records."""
+            hosts = []
+            for record in zone.records:
+                labels = relative_labels(record.owner, zone.name)
+                if record.rtype not in ADDRESS_TYPES or labels is None:
+                    continue
+                if len(labels) == 1 and record.owner not in hosts:
+                    hosts.append(record.owner)
+            return hosts
+
+
+        def records_at(zone, owner):
+            """Every record in zone owned by owner."""
+            return [record for record in zone.records if record.owner == owner]
+
+
+        def flat_alias_error(parent, zone, host):
+            """The message for a flat parent name that is not a CNAME to host."""
+            label = host[: -len(zone.name) - 1]
+            flat = f"{label}.{parent.name}"
+            records = records_at(parent, flat)
+            if not records:
+                return None
+            if len(records) == 1 and records[0].rtype == "CNAME":
+                if records[0].data == host:
+                    return None
+            types = ", ".join(sorted({record.rtype for record in records}))
+            return (
+                f"{location(parent, records[0])}: {flat} has {types} but {host} is "
+                f"a host in {zone.path}; replace every {flat} record with exactly "
+                f"'{label} IN CNAME {host}'"
+            )
+
+
+        def flat_alias_errors(zones):
+            """Report flat parent names for sub-zone hosts that are not CNAMEs."""
+            errors = []
+            for zone in zones:
+                if is_reverse_zone(zone):
+                    continue
+                parent = parent_zone(zone, zones)
+                if parent is None:
+                    continue
+                for host in sub_zone_hosts(zone):
+                    error = flat_alias_error(parent, zone, host)
+                    if error:
+                        errors.append(error)
+            return errors
+
+
+        def cname_conflict_errors(zones):
+            """Report CNAME names that hold another CNAME or any other record."""
+            errors = []
+            for zone in zones:
+                owners = []
+                for record in zone.records:
+                    if record.rtype == "CNAME" and record.owner not in owners:
+                        owners.append(record.owner)
+                for owner in owners:
+                    records = records_at(zone, owner)
+                    if len(records) == 1:
+                        continue
+                    types = ", ".join(sorted({record.rtype for record in records}))
+                    errors.append(
+                        f"{location(zone, records[0])}: {owner} has {types}; a "
+                        f"CNAME name holds exactly one CNAME and nothing else"
+                    )
+            return errors
+
+
+        def empty_zone_errors(zones):
+            """Report any record in a sink zone other than the apex SOA and NS."""
+            errors = []
+            for zone in zones:
+                name = zone.name.rstrip(".")
+                if name not in EMPTY_ZONES:
+                    continue
+                for record in zone.records:
+                    at_apex = record.owner.rstrip(".") == name
+                    if at_apex and record.rtype in EMPTY_ZONE_TYPES:
+                        continue
+                    errors.append(
+                        f"{location(zone, record)}: {record.owner} {record.rtype} "
+                        f"in {name}.: this zone must stay empty (SOA and NS only) "
+                        f"so every name under it gets NXDOMAIN locally"
+                    )
+            return errors
+
+
+        def error_location(error):
+            """The file:line prefix of an error message."""
+            return error.split(": ", 1)[0]
+
+
+        def check_zones(zones):
+            """Return a message for each misplaced, non-CNAME or mixed name.
+
+            A flat alias that rule 2 already reports is not reported again by
+            rule 3.
+            """
+            aliases = flat_alias_errors(zones)
+            reported = {error_location(error) for error in aliases}
+            conflicts = [
+                error
+                for error in cname_conflict_errors(zones)
+                if error_location(error) not in reported
+            ]
+            return (
+                multi_label_errors(zones)
+                + aliases
+                + conflicts
+                + empty_zone_errors(zones)
+            )
+
+
+        def main(argv=None, streams=None):
+            """Command line entry point; returns the process exit code."""
+            description = (
+                "Check that every forward-zone owner is a single label (sub-zone "
+                "names live in their own zone), that a parent-zone name for a "
+                "sub-zone host is only a CNAME to the sub-zone name, and that a "
+                "CNAME name holds nothing else, and that sink zones such as "
+                "internal. hold only SOA and NS."
+            )
+            parser = ArgumentParser(prog=NAME, description=description)
+            success = "every name is in its own zone"
+            return run_check(parser, check_zones, success, argv, streams)
+
+
+        if __name__ == "__main__":
+            raise SystemExit(main())
+        CHECK_ZONE_NAMES
+
+        cat > "$dir/zone_files.py" <<'ZONE_FILES_PY'
+        # Vendored from credfeto/credfeto-dns scripts/zone_files.py at commit
+        # 571910fc432e60fd30299d4542a6bd28ddca3504; keep in step with that file
+        # rather than editing it here.
+        """Shared zone file parsing and command line plumbing for the zone checks."""
+
+        from dataclasses import dataclass
+        from pathlib import Path
+        from sys import stderr as STDERR
+        from sys import stdout as STDOUT
+
+        CLASSES = frozenset({"IN", "CH", "HS"})
+        # Record types whose first data field is a domain name.
+        NAME_DATA_TYPES = frozenset({"CNAME", "DNAME", "NS", "PTR"})
+
+
+        @dataclass(frozen=True)
+        class Record:
+            """One resource record with its owner and any name data made absolute."""
+
+            owner: str
+            rtype: str
+            data: str
+            line: int = 0
+
+
+        @dataclass(frozen=True)
+        class Zone:
+            """The records parsed from one zone file."""
+
+            name: str
+            records: tuple
+            path: str = ""
+
+
+        def absolute_name(name, origin):
+            """Resolve a zone file name against the current origin."""
+            if name == "@":
+                return origin
+            if name.endswith("."):
+                return name.lower()
+            return f"{name}.{origin}".lower()
+
+
+        def logical_lines(text):
+            """Yield (line number, starts_with_owner, tokens) for each entry.
+
+            Lines inside parentheses are joined into a single entry, numbered by
+            the line it starts on.
+            """
+            pending = []
+            owner_present = True
+            start = 0
+            depth = 0
+            for number, raw in enumerate(text.splitlines(), start=1):
+                line = raw.split(";", 1)[0]
+                if not pending:
+                    owner_present = bool(line) and not line[0].isspace()
+                    start = number
+                depth += line.count("(") - line.count(")")
+                pending.extend(line.replace("(", " ").replace(")", " ").split())
+                if depth <= 0 and pending:
+                    yield start, owner_present, pending
+                    pending = []
+                    depth = 0
+
+
+        def is_ttl_or_class(field):
+            """Whether a field is a TTL or a class."""
+            return field.isdigit() or field.upper() in CLASSES
+
+
+        def strip_ttl_and_class(fields):
+            """Drop the optional TTL and class, which may appear in either order."""
+            remaining = list(fields)
+            while remaining and is_ttl_or_class(remaining[0]):
+                remaining.pop(0)
+            return remaining
+
+
+        def parse_zone(name, text, path=""):
+            """Parse the zone file text for the zone called name."""
+            zone_name = f"{name.rstrip('.')}.".lower()
+            origin = zone_name
+            owner = origin
+            records = []
+            for number, owner_present, tokens in logical_lines(text):
+                if tokens[0].upper() == "$ORIGIN":
+                    origin = absolute_name(tokens[1], origin)
+                    continue
+                if tokens[0].startswith("$"):
+                    continue
+                if owner_present:
+                    owner = absolute_name(tokens[0], origin)
+                    tokens = tokens[1:]
+                fields = strip_ttl_and_class(tokens)
+                if len(fields) < 2:
+                    continue
+                rtype = fields[0].upper()
+                data = fields[1]
+                if rtype in NAME_DATA_TYPES:
+                    data = absolute_name(data, origin)
+                records.append(Record(owner, rtype, data, number))
+            return Zone(zone_name, tuple(records), path)
+
+
+        def display_path(path):
+            """A path relative to the working directory when it is below it."""
+            try:
+                return str(path.resolve().relative_to(Path.cwd()))
+            except ValueError:
+                return str(path)
+
+
+        def load_zones(zones_dir):
+            """Parse every *.db file in zones_dir.
+
+            The zone name is the file name minus .db.
+            """
+            return [
+                parse_zone(
+                    path.name[: -len(".db")],
+                    path.read_text(encoding="utf-8"),
+                    display_path(path),
+                )
+                for path in sorted(Path(zones_dir).glob("*.db"))
+            ]
+
+
+        def is_reverse_zone(zone):
+            """Whether the zone is an in-addr.arpa or ip6.arpa reverse zone."""
+            return zone.name.endswith(".arpa.")
+
+
+        def default_zones_dir():
+            """The zones directory next to the scripts directory."""
+            return Path(__file__).resolve().parent.parent / "zones"
+
+
+        def colour(code, text, stream):
+            """Wrap text in an ANSI colour when writing to a terminal."""
+            return f"\033[{code}m{text}\033[0m" if stream.isatty() else text
+
+
+        def fail(name, message, stream):
+            """Print a red failure line for the check called name."""
+            print(colour("31", f"✗ {name}: {message}", stream), file=stream)
+
+
+        def run_check(parser, check_zones, success, argv=None, streams=None):
+            """Parse --zones, run check_zones over them and report.
+
+            streams is (stdout, stderr), defaulting to the process's own. Returns
+            the process exit code: 0 with the success message, or 1 with one line
+            per error.
+            """
+            out, err = streams or (STDOUT, STDERR)
+            parser.add_argument(
+                "--zones",
+                type=Path,
+                default=default_zones_dir(),
+                help="zone directory",
+            )
+            args = parser.parse_args(argv)
+            if not args.zones.is_dir():
+                fail(parser.prog, f"no such directory: {args.zones}", err)
+                return 1
+            errors = check_zones(load_zones(args.zones))
+            for error in errors:
+                fail(parser.prog, error, err)
+            if errors:
+                return 1
+            print(colour("32", f"✓ {parser.prog}: {success}", out), file=out)
+            return 0
+        ZONE_FILES_PY
+
+        mapfile -d '' -t selected < "$FILES"
+        TMPDIR="$RUNNER_TEMP" sh "$dir/check-zone-files" "${selected[@]}"
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove the zone file scripts"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-check-zone-files"
