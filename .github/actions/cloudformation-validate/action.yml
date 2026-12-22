@@ -11,6 +11,7 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
 
     - name: "AWS CloudFormation Validate Template"
