@@ -1,0 +1,47 @@
+--- # Lint the given Python files with Pylint
+# Maintain in repo: funfair-server-template
+name: "Lint: Pylint"
+description: >-
+  Installs a pinned Pylint from PyPI into a virtual environment and lints the given Python files. Needs Python from an
+  earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the Python files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: pypi:pylint
+  version:
+    description: "Pylint version to install from PyPI"
+    required: false
+    default: "4.2.0"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Install Pylint"
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/lint-pylint/venv"
+        "$RUNNER_TEMP/lint-pylint/venv/bin/pip" install --quiet --disable-pip-version-check "pylint==$VERSION"
+        echo "ℹ️ Installed $("$RUNNER_TEMP/lint-pylint/venv/bin/pylint" --version | head -n 1)"
+      env:
+        VERSION: "${{inputs.version}}"
+
+    # Pylint is called once with every selected file rather than through xargs, which could split the list over several
+    # runs, so duplicate-code (R0801) and cyclic-import (R0401), which compare modules within one run, would miss
+    # problems across the split. Nothing is run when no file was selected.
+    - name: "Run Pylint"
+      shell: bash
+      run: |
+        mapfile -d '' -t selected < "$FILES"
+        if [ "${#selected[@]}" -ne 0 ]; then
+          "$RUNNER_TEMP/lint-pylint/venv/bin/pylint" -- "${selected[@]}"
+        fi
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove Pylint"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-pylint"
