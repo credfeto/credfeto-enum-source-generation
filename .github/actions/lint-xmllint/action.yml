@@ -1,0 +1,35 @@
+--- # Validate the given XML files with xmllint
+# Maintain in repo: funfair-server-template
+name: "Lint: xmllint"
+description: "Validates the given XML files with xmllint, installing it with apt when the runner has none"
+
+inputs:
+  files:
+    description: "Path of a file that holds the XML files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The runner's own xmllint is used when it has one, so only a runner without it, such as a GitHub-hosted one, needs apt
+    # and sudo. Either way the version comes from the runner's distribution, so it is not pinned.
+    - name: "Install xmllint"
+      shell: bash
+      run: |
+        if ! command -v xmllint; then
+          echo "ℹ️ xmllint is not on this runner; installing libxml2-utils"
+          if ! { sudo apt-get update && sudo apt-get install --yes --no-install-recommends libxml2-utils && command -v xmllint; }; then
+            echo "::error::❌ xmllint is missing and could not be installed from the libxml2-utils package"
+            exit 1
+          fi
+        fi
+
+    # xmllint does not accept --, so a path starting with - is given as ./- to stop it being read as an option.
+    - name: "Run xmllint"
+      shell: bash
+      run: |
+        xmllint --version
+        sed -z 's#^-#./-#' "$FILES" | xargs -0 -r -- xmllint --noout
+      env:
+        FILES: "${{inputs.files}}"
