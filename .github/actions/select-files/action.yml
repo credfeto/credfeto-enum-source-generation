@@ -1,0 +1,158 @@
+--- # List the tracked files that match the given pathspecs, and optionally their content
+# Maintain in repo: funfair-server-template
+name: "Select Files"
+description: >-
+  Lists the tracked files that match the given git pathspecs, optionally widened by path pattern and narrowed by file
+  type and content, and writes them NUL-separated to a scratch file under the runner's temporary folder
+
+inputs:
+  pathspecs:
+    description: >-
+      Git pathspecs that select the files, one per line, with any magic such as ':(glob,icase)**/*.md' or
+      ':(exclude)CHANGELOG.md'. Blank lines and surrounding whitespace are ignored; at least one pathspec is required
+    required: true
+  path-patterns:
+    description: >-
+      JavaScript regular expressions, one per line, matched against the repository-relative path of every tracked file,
+      for a rule a git pathspec cannot express; a file whose path matches one of them counts as a pathspec match, so
+      regular-files and content-patterns still apply to it. Blank lines and surrounding whitespace are ignored
+    required: false
+    default: ""
+  regular-files:
+    description: >-
+      'true' keeps only the pathspec matches that are regular files, leaving out symlinks and submodules; 'false' keeps
+      them all
+    required: false
+    default: "false"
+  content-patterns:
+    description: >-
+      JavaScript regular expressions, one per line, matched with the m flag against the whole content of each file. When
+      any is given, a pathspec match is kept only when it is a regular file whose content matches one of them. Blank
+      lines and surrounding whitespace are ignored
+    required: false
+    default: ""
+
+outputs:
+  count:
+    description: "Number of tracked files selected"
+    value: "${{steps.select.outputs.count || steps.list.outputs.count}}"
+  files:
+    description: "Path of the scratch file that holds the selected tracked files, each followed by a NUL"
+    value: "${{steps.list.outputs.files}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The pathspecs are read line by line into an array and passed as separate arguments, so no word splitting or
+    # globbing happens in the shell. Without a pathspec git ls-files would list every tracked file, so none is an error.
+    # Only tracked files are listed, as pre-commit run --all-files does, so the checkout needs no history.
+    - name: "List tracked files"
+      id: list
+      shell: bash
+      run: |
+        pathspecs=()
+        while IFS= read -r line || [ -n "$line" ]; do
+          line="${line#"${line%%[![:space:]]*}"}"
+          line="${line%"${line##*[![:space:]]}"}"
+          if [ -n "$line" ]; then
+            pathspecs+=("$line")
+          fi
+        done <<< "$PATHSPECS"
+
+        if [ "${#pathspecs[@]}" -eq 0 ]; then
+          echo "::error::select-files needs at least one pathspec"
+          exit 1
+        fi
+
+        mkdir -p "$RUNNER_TEMP/select-files"
+        files="$(mktemp "$RUNNER_TEMP/select-files/files.XXXXXXXXXX")"
+        git ls-files -z -- "${pathspecs[@]}" > "$files"
+        count="$(tr -cd '\0' < "$files" | wc -c)"
+        echo "ℹ️ $count tracked file(s) match the pathspecs"
+        {
+          echo "count=$count"
+          echo "files=$files"
+        } >> "$GITHUB_OUTPUT"
+      env:
+        PATHSPECS: "${{inputs.pathspecs}}"
+
+    # Runs only when a selection input is given, so a caller that passes only pathspecs gets exactly the list above. It
+    # rewrites the scratch file in place, keeping git's order. A file is selected when it matches the pathspecs or a
+    # path-patterns entry and passes regular-files and content-patterns; the path test therefore looks at every tracked
+    # file, not only the pathspec matches.
+    - name: "Select tracked files by type and content"
+      id: select
+      if: inputs.path-patterns != '' || inputs.regular-files != 'false' || inputs.content-patterns != ''
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        CONTENT_PATTERNS: "${{inputs.content-patterns}}"
+        FILES: "${{steps.list.outputs.files}}"
+        PATH_PATTERNS: "${{inputs.path-patterns}}"
+        REGULAR_FILES: "${{inputs.regular-files}}"
+      with:
+        script: |
+          const { execFileSync } = require('node:child_process');
+          const fs = require('node:fs');
+
+          const files = process.env.FILES;
+          const regularFiles = process.env.REGULAR_FILES;
+          if (regularFiles !== 'true' && regularFiles !== 'false') {
+            core.setFailed(`❌ regular-files must be 'true' or 'false', not '${regularFiles.replace(/[\r\n]/g, ' ')}'`);
+            return;
+          }
+
+          const entries = text => text.split('\n').map(line => line.trim()).filter(line => line.length > 0);
+          const compile = (source, flags) => {
+            try {
+              return new RegExp(source, flags);
+            } catch (error) {
+              core.setFailed(`❌ Invalid regular expression ${source}: ${error.message}`);
+              return undefined;
+            }
+          };
+
+          const pathPatterns = entries(process.env.PATH_PATTERNS).map(source => compile(source, ''));
+          const contentPatterns = entries(process.env.CONTENT_PATTERNS).map(source => compile(source, 'm'));
+          if ([pathPatterns, contentPatterns].some(tests => tests.includes(undefined))) {
+            return;
+          }
+
+          const matched = new Set(fs.readFileSync(files, 'utf8').split('\0').filter(file => file.length > 0));
+          let tracked = [...matched];
+          if (pathPatterns.length > 0) {
+            try {
+              tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+                .split('\0')
+                .filter(file => file.length > 0);
+            } catch {
+              core.setFailed('❌ Failed to list the tracked files');
+              return;
+            }
+          }
+
+          const isRegularFile = file => fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() === true;
+
+          const matchesPathspecs = (file, regular) => {
+            const pathMatches = matched.has(file) || pathPatterns.some(pattern => pattern.test(file));
+            if (!pathMatches || (regularFiles === 'true' && !regular)) {
+              return false;
+            }
+
+            if (contentPatterns.length === 0) {
+              return true;
+            }
+
+            if (!regular) {
+              return false;
+            }
+
+            const content = fs.readFileSync(file, 'utf8');
+            return contentPatterns.some(pattern => pattern.test(content));
+          };
+
+          const selected = tracked.filter(file => matchesPathspecs(file, isRegularFile(file)));
+
+          fs.writeFileSync(files, selected.map(file => `${file}\0`).join(''));
+          core.info(`ℹ️ ${selected.length} tracked file(s) selected`);
+          core.setOutput('count', `${selected.length}`);
