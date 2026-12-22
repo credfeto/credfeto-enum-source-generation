@@ -1,4 +1,5 @@
 ---
+# Maintain in repo: funfair-server-template
 # Include custom Rego rules from specified directories
 # Each path should contain *.rego files with package names following: package rules.<rule_name>
 # For more details, see: https://github.com/boost-rnd/poutine-rules
@@ -36,7 +37,6 @@ skip:
 
   - rule: github_action_from_unverified_creator_used
     purl:
-      - pkg:githubactions/super-linter/super-linter
       - pkg:githubactions/stefanzweifel/git-auto-commit-action
       - pkg:githubactions/crazy-max/ghaction-github-labeler
       - pkg:githubactions/peaceiris/actions-gh-pages
