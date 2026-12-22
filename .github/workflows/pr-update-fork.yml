@@ -28,6 +28,7 @@ jobs:
     # Never a runner variable: this job runs for an untrusted fork PR, so it must not run on a
     # self-hosted runner whatever the repository configures.
     runs-on: "ubuntu-latest"
+    # Sort order: execution order
     steps:
       - name: "Record pull request"
         shell: bash
