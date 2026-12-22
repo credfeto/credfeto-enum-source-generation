@@ -1,0 +1,139 @@
+--- # Keep the listed files whose identify tags match the given file types, as pre-commit's types do
+# Maintain in repo: funfair-server-template
+name: "Filter File Types"
+description: >-
+  Installs pinned identify from PyPI into a virtual environment and keeps the listed files whose tags include every
+  one of types, as a pre-commit hook's types do, writing them NUL-separated to a new scratch file under the runner's
+  temporary folder. Needs Python from an earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the files to filter, each followed by a NUL, as select-files writes it"
+    required: true
+  types:
+    description: >-
+      identify tags, separated by spaces, that a file must all have, as a hook's types; pre-commit's default is file
+    required: false
+    default: "file"
+  # version-source: pypi:identify
+  version:
+    description: "identify version to install from PyPI"
+    required: false
+    default: "2.6.20"
+
+outputs:
+  count:
+    description: "Number of files kept"
+    value: "${{steps.filter.outputs.count}}"
+  files:
+    description: "Path of the scratch file that holds the kept files, each followed by a NUL"
+    value: "${{steps.filter.outputs.files}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Install identify"
+      shell: bash
+      run: |
+        python -m venv "$RUNNER_TEMP/filter-file-types/venv"
+        "$RUNNER_TEMP/filter-file-types/venv/bin/pip" install --quiet --disable-pip-version-check "identify==$VERSION"
+        echo "ℹ️ Installed identify $VERSION"
+      env:
+        VERSION: "${{inputs.version}}"
+
+    # The script is written out under the runner's temporary folder rather than kept beside action.yml, because only
+    # action.yml is carried to other repositories; the heredoc delimiter is quoted, so the shell expands nothing in it.
+    # It goes beside the venv, so the step below removes both. The output goes in the select-files scratch folder, so it
+    # outlives them. -I keeps the script folder, PYTHONPATH and the user site out of the module path.
+    - name: "Filter files by type"
+      id: filter
+      shell: bash
+      run: |
+        script="$RUNNER_TEMP/filter-file-types/filter_file_types.py"
+        cat > "$script" <<'FILTER_FILE_TYPES_PY'
+        """Keep the listed files whose identify tags match the given file types.
+
+        Applies pre-commit's types logic (the Classifier in
+        pre_commit/commands/run.py) to a NUL-separated list of paths, using
+        identify's tags_from_path as pre-commit does.
+        """
+
+        from __future__ import annotations
+
+        import argparse
+        import os
+        import sys
+        from collections.abc import Sequence
+
+        from identify.identify import ALL_TAGS, tags_from_path
+
+
+        def parse_tags(text: str) -> frozenset[str]:
+            """Split a space-separated list of tags."""
+            return frozenset(text.split())
+
+
+        def read_names(path: str) -> list[bytes]:
+            """Read the NUL-separated paths from the given file."""
+            with open(path, "rb") as source:
+                return [name for name in source.read().split(b"\0") if name]
+
+
+        def main(argv: Sequence[str] | None = None) -> int:
+            """Write the matching paths, each followed by a NUL, to the output."""
+            parser = argparse.ArgumentParser(description=__doc__)
+            # pre-commit's default types is [file]
+            parser.add_argument("--types", default="file")
+            parser.add_argument("input", help="NUL-separated list of paths to read")
+            parser.add_argument("output", help="file to write the kept paths to")
+            args = parser.parse_args(argv)
+
+            types = parse_tags(args.types)
+
+            # pre-commit refuses a hook with a tag identify does not know
+            unknown = sorted(types - ALL_TAGS)
+            if unknown:
+                print(
+                    f"::error::Unknown identify tag(s): {' '.join(unknown)}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            # pre-commit leaves out a path that does not exist (os.path.lexists)
+            selected = [
+                name
+                for name in read_names(args.input)
+                if os.path.lexists(name)
+                # a hook's types match a file whose tags include them all
+                and tags_from_path(os.fsdecode(name)) >= types
+            ]
+
+            with open(args.output, "wb") as target:
+                target.write(b"".join(name + b"\0" for name in selected))
+
+            return 0
+
+
+        if __name__ == "__main__":
+            sys.exit(main())
+        FILTER_FILE_TYPES_PY
+
+        mkdir -p "$RUNNER_TEMP/select-files"
+        files="$(mktemp "$RUNNER_TEMP/select-files/files.XXXXXXXXXX")"
+        "$RUNNER_TEMP/filter-file-types/venv/bin/python" -I "$script" \
+          --types "$TYPES" -- "$FILES" "$files"
+        count="$(tr -cd '\0' < "$files" | wc -c)"
+        echo "ℹ️ $count file(s) match the types"
+        {
+          echo "count=$count"
+          echo "files=$files"
+        } >> "$GITHUB_OUTPUT"
+      env:
+        FILES: "${{inputs.files}}"
+        TYPES: "${{inputs.types}}"
+
+    - name: "Remove identify and the filter script"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/filter-file-types"
