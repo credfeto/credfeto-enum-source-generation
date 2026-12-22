@@ -1,0 +1,92 @@
+--- # Check that the given files are as a pre-commit-hooks fixer would leave them, without changing them
+# Maintain in repo: funfair-server-template
+name: "Lint: pre-commit-hooks fixer"
+description: >-
+  Installs pinned pre-commit-hooks from PyPI into a virtual environment, through lint-pre-commit-hooks-install, runs
+  one of its fixers on copies of the given files in a scratch folder under the runner's temporary folder, and fails,
+  listing them, if it would change any of them. The files in the checkout are never changed. Needs Python from an
+  earlier python-install step (or a runner that has it)
+
+inputs:
+  files:
+    description: "Path of a file that holds the files to check, each followed by a NUL, as select-files writes it"
+    required: true
+  fixer:
+    description: >-
+      The pre-commit-hooks fixer to run, as the global pre-commit hook's entry names it (for example end-of-file-fixer
+      or trailing-whitespace-fixer). It is given the files and no other arguments, as the hook gives it none
+    required: true
+  problem:
+    description: >-
+      What is wrong with a file the fixer would change, as the end of the sentence that starts with the file's name
+      (for example "must end in exactly one line break, or be empty")
+    required: true
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # lint-pre-commit-hooks-install fails unless the fixer is a bare entry name the package installed, so the run step
+    # below, which uses it in a path, is never reached with any other name.
+    - name: "Install pre-commit-hooks"
+      id: install
+      uses: ./.github/actions/lint-pre-commit-hooks-install
+      with:
+        folder: "lint-pre-commit-hooks-fixer"
+        hook: "${{inputs.fixer}}"
+
+    # The fixer rewrites the files it is given, so it runs on plain copies (no links, which could write through to the
+    # checkout) under the runner's temporary folder, from that folder, with the repository-relative paths git ls-files
+    # gives, which have no leading / and no .. part. A file is listed when its copy differs from the checkout afterwards,
+    # which is exactly the set the fixer changed; %q quotes a name so it cannot start a workflow command. xargs exits 123
+    # when a run exits 1, which end-of-file-fixer and trailing-whitespace-fixer do when they changed a file. The -- only
+    # ends the options, so a file name cannot be read as one; it is not an argument to the hook.
+    - name: "Run the fixer on copies"
+      shell: bash
+      run: |
+        copies="$RUNNER_TEMP/lint-pre-commit-hooks-fixer/files"
+        workspace="$(realpath "$GITHUB_WORKSPACE")"
+        case "$(realpath -m "$copies")/" in
+          "$workspace"/*)
+            echo "::error::❌ The scratch folder for the copies is inside the checkout"
+            exit 1
+            ;;
+        esac
+
+        mkdir -p "$copies"
+        xargs -0 -r -a "$FILES" -- cp --parents --target-directory="$copies" --
+        cd "$copies" || exit 1
+
+        status=0
+        xargs -0 -r -a "$FILES" -- "$BIN/$FIXER" -- > /dev/null ||
+          status=$?
+
+        changed=0
+        while IFS= read -r -d '' file; do
+          if ! cmp -s -- "$workspace/$file" "$file"; then
+            printf '❌ %q %s\n' "$file" "$PROBLEM"
+            changed=$((changed + 1))
+          fi
+        done < "$FILES"
+
+        if [ "$changed" -ne 0 ]; then
+          echo "::error::❌ $FIXER would change $changed file(s); the checkout was not changed"
+          exit 1
+        fi
+
+        if [ "$status" -ne 0 ]; then
+          echo "::error::❌ $FIXER failed with exit code $status"
+          exit 1
+        fi
+
+        echo "✅ Every file is as $FIXER would leave it"
+      env:
+        BIN: "${{steps.install.outputs.bin}}"
+        FILES: "${{inputs.files}}"
+        FIXER: "${{inputs.fixer}}"
+        PROBLEM: "${{inputs.problem}}"
+
+    - name: "Remove pre-commit-hooks"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-pre-commit-hooks-fixer"
