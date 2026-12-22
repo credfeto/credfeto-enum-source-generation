@@ -26,6 +26,7 @@ jobs:
       || vars.MAINTENANCE_ENVIRONMENT
       || 'ubuntu-latest'}}
 
+    # Sort order: execution order
     steps:
       - name: "Check Required Secrets"
         shell: bash
