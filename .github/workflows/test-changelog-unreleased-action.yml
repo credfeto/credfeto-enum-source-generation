@@ -1,0 +1,201 @@
+--- # Tests how the changelog-unreleased action reads the tool's output, checks timeout-minutes and stops a tool that
+# ignores SIGTERM, using a stub dotnet whose behaviour is chosen by the changelog file name it is given
+# Maintain in repo: funfair-server-template
+name: "Repo: Test changelog-unreleased action"
+on:
+  pull_request:
+    branches:
+      - main
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/changelog-unreleased/**"
+      - ".github/workflows/test-changelog-unreleased-action.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-changelog-unreleased-action:
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      # The stub stands in for dotnet so the test needs no SDK, tool feed or installed tool. The action passes the
+      # changelog file as the sixth argument, so its name picks the stub's behaviour: a tool that prints an
+      # [Unreleased] section, one that fails, or one that ignores SIGTERM and would otherwise run for ten minutes.
+      - name: "Install stub dotnet"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            const stubDir = path.join(process.env.RUNNER_TEMP, 'stub-dotnet');
+            fs.mkdirSync(stubDir, { recursive: true });
+            // Sort order: the stub script's line order
+            const stub = [
+              '#!/usr/bin/env bash',
+              'case "$6" in',
+              '  unreleased.md) printf \'Changelog tool\\nUnreleased Content:\\n### Added\\n- Example entry\\n\' ;;',
+              '  failing.md) echo \'Changelog tool failed\' >&2; exit 3 ;;',
+              '  ignores-sigterm.md) trap \'\' TERM; sleep 600 ;;',
+              '  *) echo "Unexpected changelog file: $6" >&2; exit 2 ;;',
+              'esac',
+              '',
+            ].join('\n');
+            fs.writeFileSync(path.join(stubDir, 'dotnet'), stub, { mode: 0o755 });
+            fs.chmodSync(path.join(stubDir, 'dotnet'), 0o755);
+            core.addPath(stubDir);
+
+      - name: "Unreleased section is read from the tool output"
+        id: unreleased
+        uses: ./.github/actions/changelog-unreleased
+        with:
+          changelog-file: "unreleased.md"
+
+      - name: "Zero timeout-minutes is rejected"
+        id: zero-timeout
+        continue-on-error: true
+        uses: ./.github/actions/changelog-unreleased
+        with:
+          changelog-file: "unreleased.md"
+          timeout-minutes: "0"
+
+      - name: "Failing tool fails the action"
+        id: failing
+        continue-on-error: true
+        uses: ./.github/actions/changelog-unreleased
+        with:
+          changelog-file: "failing.md"
+
+      - name: "Record start of the SIGTERM test"
+        id: sigterm-start
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: core.setOutput('started', String(Date.now()));
+
+      - name: "Tool that ignores SIGTERM is killed after the grace period"
+        id: ignores-sigterm
+        continue-on-error: true
+        uses: ./.github/actions/changelog-unreleased
+        with:
+          changelog-file: "ignores-sigterm.md"
+          timeout-minutes: "1"
+
+      - name: "Assert the action behaved as expected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FAILING_OUTCOME: "${{steps.failing.outcome}}"
+          IGNORES_SIGTERM_OUTCOME: "${{steps.ignores-sigterm.outcome}}"
+          SIGTERM_STARTED: "${{steps.sigterm-start.outputs.started}}"
+          UNRELEASED_CONTENT: "${{steps.unreleased.outputs.content}}"
+          ZERO_TIMEOUT_OUTCOME: "${{steps.zero-timeout.outcome}}"
+        with:
+          script: |
+            let failed = false;
+
+            // Sort order: the order the failing steps run in
+            const rejections = [
+              { outcome: process.env.ZERO_TIMEOUT_OUTCOME, message: "timeout-minutes '0' was not rejected" },
+              { outcome: process.env.FAILING_OUTCOME, message: 'A failing tool did not fail the action' },
+              { outcome: process.env.IGNORES_SIGTERM_OUTCOME, message: 'A tool that ignores SIGTERM did not fail the action' },
+            ];
+            for (const rejection of rejections.filter(r => r.outcome !== 'failure')) {
+              core.error(`❌ ${rejection.message} (outcome: ${rejection.outcome})`);
+              failed = true;
+            }
+
+            const expectedContent = '### Added\n- Example entry';
+            if (process.env.UNRELEASED_CONTENT !== expectedContent) {
+              core.info(`Expected:\n${expectedContent}`);
+              core.info(`Actual:\n${process.env.UNRELEASED_CONTENT}`);
+              core.error('❌ The content output was not the lines after the Unreleased Content line');
+              failed = true;
+            }
+
+            // One minute of timeout plus the 30 second grace period, with slack for the runner; a tool that is only
+            // sent SIGTERM would keep running for the stub's full ten minutes, and one stopped well before 90 seconds
+            // was not given the full timeout and grace period.
+            const elapsedSeconds = (Date.now() - Number(process.env.SIGTERM_STARTED)) / 1000;
+            if (elapsedSeconds < 85 || elapsedSeconds > 180) {
+              core.error(`❌ A tool that ignores SIGTERM ran for ${elapsedSeconds} seconds, not the expected 90`);
+              failed = true;
+            }
+
+            if (failed) {
+              core.setFailed('❌ The changelog-unreleased action did not behave as expected');
+              return;
+            }
+
+            core.info('✅ The changelog-unreleased action behaved as expected');
