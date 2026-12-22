@@ -12,12 +12,22 @@ inputs:
 
 runs:
   using: "composite"
+  # Sort order: execution order
   steps:
+    # Trivy reads the repository's trivy.yaml from the working folder, which sets format json and output result.json for
+    # local use, so the findings would go to a file nothing uploads and the log would be empty. The action may leave
+    # out an input that equals its own default (format table, empty output), and Trivy ignores an empty TRIVY_OUTPUT,
+    # so the format and output are set as environment variables, which take precedence over the file, and the output
+    # is /dev/stdout rather than empty.
     - name: "Run Trivy vulnerability scanner"
       uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      env:
+        TRIVY_FORMAT: "table"
+        TRIVY_OUTPUT: "/dev/stdout"
       with:
         image-ref: "${{inputs.app-owner}}/${{inputs.app-name}}:test"
         format: "table"
+        output: "/dev/stdout"
         exit-code: "1"
         ignore-unfixed: true
         vuln-type: "os,library"
