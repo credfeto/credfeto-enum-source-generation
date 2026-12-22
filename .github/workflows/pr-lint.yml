@@ -17,9 +17,9 @@ concurrency:
 
 # Pull requests from forks are never passed a secret, even where the repository sends secrets to fork
 # pull request workflows, and should not run on self-hosted runners, so they run every check on
-# GitHub-hosted runners with the read-only github.token (lint-code is the only job that uses SOURCE_PUSH_TOKEN).
+# GitHub-hosted runners. The lint-code-<tool> jobs do not need SOURCE_PUSH_TOKEN.
 # The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
-# which every other job reuses as *check-runner.
+# which other jobs reuse as *check-runner.
 # The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
 # files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
 # repository or organisation settings that require approval for fork pull request workflows and
@@ -44,6 +44,7 @@ jobs:
       || 'ubuntu-latest')}}
     outputs:
       is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -74,6 +75,7 @@ jobs:
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -114,6 +116,7 @@ jobs:
       github.event.pull_request.draft == false &&
       !contains(github.event.pull_request.labels.*.name, 'Changelog Not Required')
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -188,6 +191,7 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       !startsWith(github.head_ref, 'dependabot/')
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -250,6 +254,7 @@ jobs:
   changelog-template-unreleased-is-empty:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -331,6 +336,7 @@ jobs:
   changelog-has-no-placeholders:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -410,9 +416,10 @@ jobs:
             core.info('✅ Changelog [Unreleased] section contains no placeholder content');
 
   # @@required: merge
-  does-not-contain-secrets:
+  lint-code-trufflehog:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -448,6 +455,7 @@ jobs:
   has-no-merge-conflicts:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -477,6 +485,7 @@ jobs:
   has-no-file-or-folder-case-sensitivity-issues:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -506,6 +515,7 @@ jobs:
   no-ignored-files:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -537,6 +547,7 @@ jobs:
   no-prohibited-files:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -567,6 +578,7 @@ jobs:
     # Check that no workflow expression is used inside a run: or script: body
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -597,6 +609,7 @@ jobs:
     # Check that every actions/checkout step states persist-credentials, so none keeps the token in the git config by default
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -660,6 +673,7 @@ jobs:
     # policy blocks on public repositories; the pattern's [_] keeps this file from matching itself.
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -739,6 +753,7 @@ jobs:
     # Check that there are no dependencies with security problems in the PR
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -777,6 +792,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -806,6 +822,7 @@ jobs:
   no-changelog-only-change:
     # Check that the PR changes more than just the changelog; runs on every PR, including drafts and bots
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -837,6 +854,7 @@ jobs:
   valid-changelog:
     if: github.event.pull_request.draft == false
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -888,18 +906,21 @@ jobs:
           untrusted-output: "true"
 
   # @@required: merge
-  lint-code:
-    if: |-
+  lint-code-actionlint:
+    if: &lint-code-if |-
       github.event.pull_request.draft == false &&
       ( !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'hotfix/') )
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
-      - name: "Initialise Workspace"
+      - &initialise-workspace
+        name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
         shell: bash
         run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
 
-      - name: "Set Active Environment"
+      - &set-active-environment
+        name: "Set Active Environment"
         shell: bash
         run: |
           {
@@ -908,45 +929,1111 @@ jobs:
             echo "ACTIVE_USER=$USER"
           } >> "$GITHUB_ENV"
 
-      - name: "Checkout Source"
+      - &checkout-source
+        name: "Checkout Source"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: true
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
-      - name: "Check Required Secrets"
-        if: env.IS_FORK_PR != 'true'
-        uses: ./.github/actions/check-required-secret
+      # As the global pre-commit hook's files: ^\.github/workflows/.*\.(yml|yaml)$ does, this takes every .yml and .yaml
+      # file under .github/workflows, in subfolders too, with the extension in that case. Symlinks are left out, as the
+      # hook's default types: [file] does: identify tags a symlink only as a symlink.
+      - name: "Select workflow files"
+        id: select-files
+        uses: ./.github/actions/select-files
         with:
-          secret-name: "SOURCE_PUSH_TOKEN"
-          secret-value: "${{secrets.SOURCE_PUSH_TOKEN}}"
+          pathspecs: |
+            :(glob).github/workflows/**/*.yml
+            :(glob).github/workflows/**/*.yaml
+          regular-files: "true"
 
-      - name: "Run Linter"
-        uses: ./.github/actions/super-linter
+      - &install-python-for-select-files
+        name: "Install Python"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/python-install
+
+      - name: "Run actionlint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-actionlint
         with:
-          mode: "pr"
-          github-token: "${{env.IS_FORK_PR == 'true' && github.token || secrets.SOURCE_PUSH_TOKEN}}"
+          files: "${{steps.select-files.outputs.files}}"
 
   # @@required: merge
-  poutine:
+  lint-code-ansible-lint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook does, ansible-lint lints the whole project except .github on every run.
+      - name: "Install Python"
+        uses: ./.github/actions/python-install
+
+      - name: "Run ansible-lint"
+        uses: ./.github/actions/lint-ansible-lint
+
+  # @@required: merge
+  lint-code-cfn-lint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook's CloudFormation check, a template is a file whose name ends in .json, .template,
+      # .yaml or .yml (in that case; \.(yaml|yml|json|template)$) and whose content contains the CloudFormation format
+      # version key name anywhere, as plain text. content-patterns keeps only regular files. The pattern splits the name
+      # with [F], and this comment does not spell it out, so this file is not itself taken for a template by this job or
+      # by the hook, which search for the plain name.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select CloudFormation templates"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.json
+            :(glob)**/*.template
+            :(glob)**/*.yaml
+            :(glob)**/*.yml
+          regular-files: "true"
+          content-patterns: |
+            AWSTemplate[F]ormatVersion
+
+      - *install-python-for-select-files
+
+      - name: "Run cfn-lint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-cfn-lint
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-check-compose-volumes:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # The path pattern is the global pre-commit hook's files: regex, (^|/)(docker-)?compose(\.[^/]+)?\.ya?ml$, which
+      # also takes names such as compose.override.yml. The pathspecs, which select-files needs at least one of, name
+      # only files that regex takes too, because a glob such as compose.*.yml would also take compose..yml, which it
+      # does not. Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink only as a
+      # symlink.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select compose files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/compose.yaml
+            :(glob)**/compose.yml
+            :(glob)**/docker-compose.yaml
+            :(glob)**/docker-compose.yml
+          path-patterns: |
+            (^|/)(docker-)?compose(\.[^/]+)?\.ya?ml$
+          regular-files: "true"
+
+      - name: "Run check-compose-volumes"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-check-compose-volumes
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # Mirrors the global pre-commit end-of-file-fixer hook, but only reports: the fixer runs on copies of the files.
+  # @@required: merge
+  lint-code-check-end-of-file:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text]), the files are the ones pre-commit's identify 2.6.20 tags as
+      # text, which filter-file-types decides with identify itself; identify tags a symlink only as a symlink, so
+      # select-files keeps regular files only. The exclude is the hook's exclude: ^CHANGELOG\.md$, the root file only.
+      # The [d] keeps git from also excluding the files under a folder of that name, as it does for a pathspec with no
+      # wildcard.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - &select-regular-files-except-changelog
+        name: "Select files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            .
+            :(exclude,glob)CHANGELOG.m[d]
+          regular-files: "true"
+
+      - *install-python-for-select-files
+
+      - &keep-text-files
+        name: "Keep text files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "text"
+
+      # A skipped filter step leaves its count empty
+      - name: "Check end of files"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hooks-fixer
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          fixer: "end-of-file-fixer"
+          problem: "must end in exactly one line break, or be empty"
+
+  # @@required: merge
+  lint-code-check-executables-have-shebangs:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text, executable]), the files are the ones pre-commit's identify 2.6.20
+      # tags as both text and executable, which filter-file-types decides with identify itself; identify tags a symlink
+      # only as a symlink, so select-files keeps regular files only. The hook has no exclude. identify takes executable
+      # from os.access(X_OK) on the file on disk, and the checkout sets that from the index's 100755 mode, so it is the
+      # tracked executable bit. The checker's core.fileMode=false branch, which reads the mode from git ls-files instead,
+      # finds the same files here, because every file it is given is already executable on disk.
+      - &select-all-regular-files
+        name: "Select files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            .
+          regular-files: "true"
+
+      - *install-python-for-select-files
+
+      - name: "Keep executable text files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "text executable"
+
+      # A skipped filter step leaves its count empty. The check only reads: it opens each file to read its first two
+      # bytes and asks git for core.fileMode, so it runs from the workspace root, where git finds the checkout.
+      - name: "Run check-executables-have-shebangs"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-executables-have-shebangs"
+
+  # @@required: merge
+  lint-code-check-json:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [json]), the files are the ones pre-commit's identify tags as json,
+      # which filter-file-types decides with identify itself, as the hooks do; select-files keeps regular files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - name: "Keep JSON files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "json"
+
+      # A skipped filter step leaves its count empty
+      - name: "Run check-json"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-json"
+
+  # Mirrors the global pre-commit mixed-line-ending hook, but only reports: the fixer runs on copies of the files.
+  # @@required: merge
+  lint-code-check-mixed-line-ending:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text]), the files are the ones pre-commit's identify 2.6.20 tags as
+      # text, which filter-file-types decides with identify itself; identify tags a symlink only as a symlink, so
+      # select-files keeps regular files only. The hook has no exclude, so CHANGELOG.md is checked too.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-text-files
+
+      # A skipped filter step leaves its count empty. The hook passes mixed-line-ending no arguments, so it uses its
+      # default --fix=auto: a file whose lines all end the same way (all LF, all CRLF or all CR) passes, and a file
+      # with more than one kind is rewritten to its most common one and exits 1, so exactly those copies differ.
+      - name: "Check mixed line endings"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hooks-fixer
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          fixer: "mixed-line-ending"
+          problem: "mixes more than one kind of line ending (LF, CRLF or CR)"
+
+  # @@required: merge
+  lint-code-check-msbuild-path-separator:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # The path pattern is the global pre-commit hook's files: regex, \.(props|targets|csproj|slnx)$, which is case
+      # sensitive, as the :(glob) pathspecs, which select-files needs at least one of, are too; each pathspec names only
+      # files that regex takes. .sln is left out, as the hook leaves it out: dotnet sln writes backslash paths into it on
+      # every OS. Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink only as a
+      # symlink.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select MSBuild files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.csproj
+            :(glob)**/*.props
+            :(glob)**/*.slnx
+            :(glob)**/*.targets
+          path-patterns: |
+            \.(props|targets|csproj|slnx)$
+          regular-files: "true"
+
+      - name: "Run check-msbuild-path-separator"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-check-msbuild-path-separator
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-check-shebang-scripts-are-executable:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text]), the files are the ones pre-commit's identify 2.6.20 tags as
+      # text, which filter-file-types decides with identify itself; identify tags a symlink only as a symlink, so
+      # select-files keeps regular files only. The hook has no exclude. The checker never looks at core.fileMode or the
+      # mode on disk: it takes each file's mode from git ls-files --stage, so it judges the tracked mode in the index,
+      # which the checkout sets from the pull request's commit, as pre-commit run --all-files does on a Linux host.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-text-files
+
+      # A skipped filter step leaves its count empty. The check only reads: it takes each file's mode from git ls-files
+      # --stage (the index, whatever core.fileMode says) and opens each file to read its first two bytes, so it runs
+      # from the workspace root, where git finds the checkout and the paths git prints open as given.
+      - name: "Run check-shebang-scripts-are-executable"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-shebang-scripts-are-executable"
+
+  # @@required: merge
+  lint-code-check-toml:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [toml]), the files are the ones pre-commit's identify tags as toml,
+      # which filter-file-types decides with identify itself, as the hooks do; select-files keeps regular files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - name: "Keep TOML files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "toml"
+
+      # A skipped filter step leaves its count empty
+      - name: "Run check-toml"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-toml"
+
+  # Mirrors the global pre-commit trailing-whitespace hook, but only reports: the fixer runs on copies of the files.
+  # @@required: merge
+  lint-code-check-trailing-whitespace:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text]), the files are the ones pre-commit's identify 2.6.20 tags as
+      # text, which filter-file-types decides with identify itself; identify tags a symlink only as a symlink, so
+      # select-files keeps regular files only. The hook has no exclude, so CHANGELOG.md is checked too.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-text-files
+
+      # A skipped filter step leaves its count empty. The hook passes trailing-whitespace-fixer no arguments, so it
+      # strips every trailing whitespace character, and keeps no Markdown two-space line break.
+      - name: "Check trailing whitespace"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hooks-fixer
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          fixer: "trailing-whitespace-fixer"
+          problem: "has whitespace at the end of a line"
+
+  # @@required: merge
+  lint-code-check-xml:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [xml]), the files are the ones pre-commit's identify tags as xml,
+      # which filter-file-types decides with identify itself, as the hooks do; select-files keeps regular files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - &keep-xml-files
+        name: "Keep XML files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "xml"
+
+      # A skipped filter step leaves its count empty
+      - name: "Run check-xml"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-xml"
+
+  # @@required: merge
+  lint-code-check-yaml:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [yaml]), the files are the ones pre-commit's identify tags as yaml,
+      # which filter-file-types decides with identify itself, as the hooks do; select-files keeps regular files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - &keep-yaml-files
+        name: "Keep YAML files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "yaml"
+
+      # A skipped filter step leaves its count empty. --unsafe checks the syntax without loading the values, so valid
+      # custom tags such as CloudFormation's !Ref or Ansible's !vault are accepted; it also allows multiple documents.
+      # lint-yamllint reports the duplicate keys and undefined aliases it no longer finds.
+      - name: "Run check-yaml"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          args: "--unsafe"
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "check-yaml"
+
+  # @@required: merge
+  lint-code-check-zone-files:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # The path pattern is the global pre-commit hook's files: regex, \.db$, which is case sensitive, as the :(glob)
+      # pathspec, which select-files needs at least one of, is too; the pathspec names only files that regex takes.
+      # Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink only as a symlink. Which
+      # of these files are zone files is decided by the check itself, from each file's first line, as the hook does.
+      - name: "Select *.db files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.db
+          path-patterns: |
+            \.db$
+          regular-files: "true"
+
+      - *install-python-for-select-files
+
+      - name: "Run check-zone-files"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-check-zone-files
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-composite-action-lint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's files: ^\.github/actions/.*\.(yml|yaml)$ does, this takes every .yml and .yaml
+      # file under .github/actions, not only action.yml, with the extension in that case. Symlinks are left out, as the
+      # hook's default types: [file] does: identify tags a symlink only as a symlink.
+      - name: "Select composite actions"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob).github/actions/**/*.yml
+            :(glob).github/actions/**/*.yaml
+          regular-files: "true"
+
+      - name: "Run composite-action-lint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-composite-action-lint
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-detect-private-key:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hook (types: [text]), the files are the ones pre-commit's identify 2.6.20 tags as
+      # text, which filter-file-types decides with identify itself; identify tags a symlink only as a symlink, so
+      # select-files keeps regular files only. The excludes are the hook's exclude:
+      # ^certs/([^/]*\.local|localhost)\.(pem|key)$. With glob magic * matches no /, so it matches [^/]*, and the [t]
+      # keeps git from also excluding the files under a folder of that name, as it does for a pathspec with no wildcard.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            .
+            :(exclude,glob)certs/*.local.key
+            :(exclude,glob)certs/*.local.pem
+            :(exclude,glob)certs/localhos[t].key
+            :(exclude,glob)certs/localhos[t].pem
+          regular-files: "true"
+
+      - *install-python-for-select-files
+
+      - *keep-text-files
+
+      # A skipped filter step leaves its count empty
+      - name: "Run detect-private-key"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pre-commit-hook
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+          hook: "detect-private-key"
+
+  # @@required: merge
+  lint-code-dotenv-linter:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's files: (^|/)\.env(\.[^/]+)?$ does, this takes .env and .env.<suffix> files, where
+      # the suffix is not empty, so .env. alone is left out. Symlinks are left out, as the hook's default types: [file]
+      # does: identify tags a symlink only as a symlink.
+      - name: "Select .env files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/.env
+            :(glob)**/.env.?*
+          regular-files: "true"
+
+      - name: "Run dotenv-linter"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-dotenv-linter
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-eslint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's files: \.(ts|tsx|js|jsx)$ does, this takes every file whose name ends in one of
+      # those extensions, in that case, a name such as .js included. Symlinks are left out, as the hook's default types:
+      # [file] does: identify tags a symlink only as a symlink. Whether the root or only src has an ESLint flat config is
+      # the lint action's concern, as it depends on the repository rather than on the selected files.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select JavaScript and TypeScript files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.js
+            :(glob)**/*.jsx
+            :(glob)**/*.ts
+            :(glob)**/*.tsx
+          regular-files: "true"
+
+      - &setup-npm-cache
+        name: "Setup npm Cache"
+        if: env.IS_FORK_PR != 'true' && steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/setup-build-cache
+        with:
+          use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
+          npm-cache: "${{vars.NPM_CACHE}}"
+
+      - &install-npm-for-select-files
+        name: "Install npm"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/npm-install
+        with:
+          # Fork code must not get the internal npm registry or its certificate, and a GitHub-hosted runner cannot reach
+          # that registry. The internal registry comes only from the npm cache, which setup-build-cache puts in
+          # env.NPM_REGISTRY when the cache is in use, and NPM_CACHE_CERT is that cache's certificate.
+          npm-cache-cert: "${{env.IS_FORK_PR != 'true' && vars.NPM_CACHE_CERT || ''}}"
+          npm-registry: >-
+            ${{env.IS_FORK_PR != 'true'
+            && runner.environment == 'self-hosted'
+            && env.NPM_REGISTRY
+            || ''}}
+
+      - name: "Run ESLint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-eslint
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-flake8:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [python]), the files are the ones pre-commit's identify tags as
+      # python, which filter-file-types decides with identify itself, as the hooks do, from the file name or else, for an
+      # executable file, its shebang; select-files keeps regular files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - &keep-python-files
+        name: "Keep Python files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "python"
+
+      # A skipped filter step leaves its count empty
+      - name: "Run flake8"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-flake8
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+
+  # @@required: merge
+  lint-code-hadolint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's files: (^|/)Dockerfile[^/]*$ does, this takes every file whose name starts with
+      # Dockerfile, in that case. The hook has no exclude, so names such as Dockerfile.dockerignore and Dockerfile.md are
+      # taken too. Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink only as a
+      # symlink.
+      - name: "Select Dockerfiles"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/Dockerfile*
+          regular-files: "true"
+
+      - name: "Run Hadolint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-hadolint
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-markdownlint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks (types: [markdown]), the files are the ones pre-commit's identify tags as
+      # markdown, which filter-file-types decides with identify itself, as the hooks do; select-files keeps regular files
+      # only. CHANGELOG.md is written by the changelog tool in its own compact style, so, as the hook's
+      # exclude: ^CHANGELOG\.md$ does, the root one is not linted.
+      - *select-regular-files-except-changelog
+
+      - *install-python-for-select-files
+
+      - name: "Keep Markdown files"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "markdown"
+
+      # The same steps as the setup-npm-cache and install-npm-for-select-files anchors in lint-code-eslint, but gated on
+      # the Markdown files the filter kept, so npm is not installed when there are none; a skipped filter step leaves its
+      # count empty.
+      - name: "Setup npm Cache"
+        if: >-
+          env.IS_FORK_PR != 'true'
+          && steps.filter-file-types.outputs.count != '0'
+          && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/setup-build-cache
+        with:
+          use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
+          npm-cache: "${{vars.NPM_CACHE}}"
+
+      - name: "Install npm"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/npm-install
+        with:
+          # Fork code must not get the internal npm registry or its certificate, and a GitHub-hosted runner cannot reach
+          # that registry. The internal registry comes only from the npm cache, which setup-build-cache puts in
+          # env.NPM_REGISTRY when the cache is in use, and NPM_CACHE_CERT is that cache's certificate.
+          npm-cache-cert: "${{env.IS_FORK_PR != 'true' && vars.NPM_CACHE_CERT || ''}}"
+          npm-registry: >-
+            ${{env.IS_FORK_PR != 'true'
+            && runner.environment == 'self-hosted'
+            && env.NPM_REGISTRY
+            || ''}}
+
+      # A skipped filter step leaves its count empty
+      - name: "Run markdownlint"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-markdownlint
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+
+  # @@required: merge
+  lint-code-package-lock:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's clean-package-lock-registry does, this takes every tracked name matching
+      # (^|/)package-lock\.json$. That script then skips a name that is not a file to [ -f ], which follows symlinks, so
+      # a symlink to a lock file counts; select-files has no such test, so a symlink to anything else is kept too.
+      - name: "Select package-lock.json files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/package-lock.json
+
+      - name: "Check package-lock.json registry"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-package-lock
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-pylint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As lint-code-flake8 does
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-python-files
+
+      # A skipped filter step leaves its count empty
+      - name: "Run Pylint"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-pylint
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+
+  # @@required: merge
+  lint-code-shellcheck:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As in the global pre-commit hooks, the shellcheck hook's files (types: [shell]) are the ones pre-commit's identify
+      # tags as shell, which filter-file-types decides with identify itself, as the hook does; select-files keeps regular
+      # files only.
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - name: "Keep shell scripts"
+        id: filter-file-types
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/filter-file-types
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+          types: "shell"
+
+      # The shellcheck-libraries hook adds a regular file whose name has no dot and whose first line is a
+      # "# shellcheck shell=..." directive, which identify does not tag as shell. The exclude leaves out every name with a
+      # dot, and the content pattern is the hook's directive pattern, with [[:space:]] written out; (?<![\s\S]) anchors
+      # it to the start of the file, as the m flag makes ^ match at the start of every line.
+      - name: "Select ShellCheck libraries"
+        id: select-shellcheck-libraries
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            .
+            :(exclude,glob)**/*.*
+          regular-files: "true"
+          content-patterns: |
+            ^(?<![\s\S])#[\t\v\f\r\x20]*shellcheck[\t\v\f\r\x20]+(?:[^\n]*[\t\v\f\r\x20])?shell=
+
+      # Both hooks' files are linted, each once; a skipped filter step leaves its files empty.
+      - name: "Join shell scripts and ShellCheck libraries"
+        id: join-files
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/select-files"
+          files="$(mktemp "$RUNNER_TEMP/select-files/files.XXXXXXXXXX")"
+          cat -- "$LIBRARY_FILES" ${SHELL_FILES:+"$SHELL_FILES"} | sort -z -u > "$files"
+          count="$(tr -cd '\0' < "$files" | wc -c)"
+          echo "$count shell script(s) and ShellCheck library file(s) to lint"
+          {
+            echo "count=$count"
+            echo "files=$files"
+          } >> "$GITHUB_OUTPUT"
+        env:
+          LIBRARY_FILES: "${{steps.select-shellcheck-libraries.outputs.files}}"
+          SHELL_FILES: "${{steps.filter-file-types.outputs.files}}"
+
+      - name: "Run ShellCheck"
+        if: steps.join-files.outputs.count != '0'
+        uses: ./.github/actions/lint-shellcheck
+        with:
+          files: "${{steps.join-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-sqlfluff:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's SQL check does (it runs when any tracked name matches \.sql$, with no file type
+      # test), this takes every tracked file whose name ends in .sql, in that case, symlinks included.
+      - name: "Select SQL files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.sql
+
+      - *install-python-for-select-files
+
+      - name: "Run SQLFluff"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-sqlfluff
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-stylelint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As the global pre-commit hook's files: \.css$ does, this takes every file whose name ends in .css, in that case.
+      # Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink only as a symlink.
+      - name: "Select CSS files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/*.css
+          regular-files: "true"
+
+      - *setup-npm-cache
+
+      - *install-npm-for-select-files
+
+      - name: "Run Stylelint"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-stylelint
+        with:
+          files: "${{steps.select-files.outputs.files}}"
+
+  # @@required: merge
+  lint-code-trivy:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # The global pre-commit hook has pass_filenames: false, so under pre-commit run --all-files it runs once when any
+      # tracked file matches its files: regex, and then scans the whole working folder. The selection here only decides
+      # whether to run: the path pattern is the hook's regex, and the pathspecs, which select-files needs at least one
+      # of, name the same files. Symlinks are left out, as the hook's default types: [file] does: identify tags a symlink
+      # only as a symlink.
+      # Sort order: alphabetical, ascending, case-insensitive
+      - name: "Select dependency lock files"
+        id: select-files
+        uses: ./.github/actions/select-files
+        with:
+          pathspecs: |
+            :(glob)**/Gemfile.lock
+            :(glob)**/go.sum
+            :(glob)**/package-lock.json
+            :(glob)**/packages.lock.json
+            :(glob)**/Pipfile.lock
+            :(glob)**/poetry.lock
+            :(glob)**/requirements*.txt
+          path-patterns: |
+            (^|/)(package-lock\.json|packages\.lock\.json|go\.sum|requirements[^/]*\.txt|Gemfile\.lock|poetry\.lock|Pipfile\.lock)$
+          regular-files: "true"
+
+      - name: "Run Trivy"
+        if: steps.select-files.outputs.count != '0'
+        uses: ./.github/actions/lint-trivy
+
+  # @@required: merge
+  lint-code-xmllint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As lint-code-check-xml does
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-xml-files
+
+      # A skipped filter step leaves its count empty
+      - name: "Run xmllint"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-xmllint
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+
+  # @@required: merge
+  lint-code-yamllint:
+    if: *lint-code-if
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - *initialise-workspace
+
+      - *set-active-environment
+
+      - *checkout-source
+
+      # As lint-code-check-yaml does
+      - *select-all-regular-files
+
+      - *install-python-for-select-files
+
+      - *keep-yaml-files
+
+      # A skipped filter step leaves its count empty
+      - name: "Run yamllint"
+        if: steps.filter-file-types.outputs.count != '0' && steps.filter-file-types.outputs.count != ''
+        uses: ./.github/actions/lint-yamllint
+        with:
+          files: "${{steps.filter-file-types.outputs.files}}"
+
+  # @@required: merge
+  lint-code-poutine:
     runs-on: *check-runner
     permissions:
       security-events: write
       contents: read
       pull-requests: write
+    # Sort order: execution order
     steps:
-      - name: "Initialise Workspace"
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+      - *initialise-workspace
 
-      # This job's token has write scopes, so a fork pull request's checkout does not keep it in the
-      # git config; nothing later in the job uses git credentials.
+      # This job's token has write scopes and the third-party poutine action runs after checkout, so the
+      # token is never kept in the git config; nothing later in the job uses git credentials.
       - name: "Checkout Source"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: "${{env.IS_FORK_PR != 'true'}}"
+          persist-credentials: false
 
       - name: "Check repo visibility"
         id: visibility
@@ -982,33 +2069,19 @@ jobs:
           repo-fork: "${{steps.visibility.outputs.is-fork == 'true' || env.IS_FORK_PR == 'true'}}"
 
   # @@required: merge
-  zizmor:
+  lint-code-zizmor:
     # Scan the workflows and composite actions for security problems (template injection, dangerous triggers,
     # spoofable bot checks, over-broad permissions, persisted credentials, unpinned actions); any finding fails.
     # It runs on draft pull requests too, so a workflow change sees its findings before it is marked ready.
     # A finding that cannot be fixed is ignored on its own line with "# zizmor: ignore[<rule>] <reason>".
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
-      - name: "Initialise Workspace"
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+      - *initialise-workspace
 
-      - name: "Set Active Environment"
-        shell: bash
-        run: |
-          {
-            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
-            echo "ACTIVE_HOSTNAME=$HOSTNAME"
-            echo "ACTIVE_USER=$USER"
-          } >> "$GITHUB_ENV"
+      - *set-active-environment
 
-      - name: "Checkout Source"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: true
-          fetch-depth: 1
-          persist-credentials: false
+      - *checkout-source
 
       # Findings are reported as annotations on the pull request and in the log rather than as SARIF: the
       # action's SARIF mode uploads to code scanning itself, which a private repository or a fork pull request
