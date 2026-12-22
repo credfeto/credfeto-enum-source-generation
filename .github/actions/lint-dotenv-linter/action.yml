@@ -1,0 +1,60 @@
+--- # Lint the given .env files with dotenv-linter
+# Maintain in repo: funfair-server-template
+name: "Lint: dotenv-linter"
+description: "Installs a pinned dotenv-linter release binary, verified against SHA-256 inputs, and lints the given .env files"
+
+inputs:
+  files:
+    description: "Path of a file that holds the .env files to lint, each followed by a NUL, as select-files writes it"
+    required: true
+  # version-source: github-release:dotenv-linter/dotenv-linter
+  version:
+    description: "dotenv-linter release version to install, without the leading v"
+    required: false
+    default: "4.0.0"
+  # version-checksum: version asset=dotenv-linter-linux-aarch64.tar.gz
+  sha256-aarch64:
+    description: "SHA-256 of the dotenv-linter-linux-aarch64.tar.gz release asset for version"
+    required: false
+    default: "c4113aafd35e5f9095b2f757061d07cc8eb5cc0bcd755249877af08b7ffafb9a"
+  # version-checksum: version asset=dotenv-linter-linux-x86_64.tar.gz
+  sha256-x86_64:
+    description: "SHA-256 of the dotenv-linter-linux-x86_64.tar.gz release asset for version"
+    required: false
+    default: "9e2f1f6eb88a71ac15ef209f78f5a68644db82f132d2677112b4f80ec2bd2127"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # dotenv-linter's releases publish no checksum file, so each asset's SHA-256 is pinned as an input, which
+    # linter-versions.yml recomputes whenever it bumps the version. The asset names match the version-checksum
+    # annotations above, and the archive holds the dotenv-linter binary at its root.
+    - name: "Install dotenv-linter"
+      uses: ./.github/actions/install-release-binary
+      with:
+        repository: "dotenv-linter/dotenv-linter"
+        version: "${{inputs.version}}"
+        asset-aarch64: "dotenv-linter-linux-aarch64.tar.gz"
+        asset-x86_64: "dotenv-linter-linux-x86_64.tar.gz"
+        sha256-aarch64: "${{inputs.sha256-aarch64}}"
+        sha256-x86_64: "${{inputs.sha256-x86_64}}"
+        archive: "tar.gz"
+        binary: "dotenv-linter"
+        folder: "lint-dotenv-linter"
+
+    - name: "Show dotenv-linter version"
+      shell: bash
+      run: |
+        "$RUNNER_TEMP/lint-dotenv-linter/bin/dotenv-linter" --version
+
+    - name: "Run dotenv-linter"
+      shell: bash
+      run: xargs -0 -r -a "$FILES" -- "$RUNNER_TEMP/lint-dotenv-linter/bin/dotenv-linter" check --
+      env:
+        FILES: "${{inputs.files}}"
+
+    - name: "Remove dotenv-linter"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-dotenv-linter"
