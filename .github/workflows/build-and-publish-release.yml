@@ -47,6 +47,7 @@ jobs:
       PRERELEASE_BAGET_CACHE: ""
       RELEASE_BAGET_CACHE: ""
 
+    # Sort order: execution order
     steps:
       - name: "Check Required Secrets"
         shell: bash
@@ -135,8 +136,8 @@ jobs:
     runs-on: *release-build-runner
 
     env:
-      # Which NPM Registry to use
-      NPM_REGISTRY: "${{vars.NPM_REGISTRY}}"
+      # Certificate of the npm cache; the registry comes only from the npm cache (vars.NPM_CACHE), which
+      # setup-build-cache puts in env.NPM_REGISTRY on a self-hosted runner with the cache in use
       NPM_CACHE_CERT: "${{vars.NPM_CACHE_CERT}}"
       # Nuget caching
       USE_NUGET_CACHE: "${{vars.USE_NUGET_CACHE}}"
@@ -144,6 +145,7 @@ jobs:
       PRERELEASE_BAGET_CACHE: ""
       RELEASE_BAGET_CACHE: ""
 
+    # Sort order: execution order
     steps:
       - name: "Check Required Secrets"
         shell: bash
