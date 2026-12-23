@@ -636,6 +636,38 @@ jobs:
         uses: ./.github/actions/check-checkout-persist-credentials
 
   # @@required: merge
+  required-tags-valid:
+    # Check that every required tag on a job has the merge scope, because branch protection is synced from the tags only
+    # after the merge; a job with no tag is valid
+    if: github.event.pull_request.draft == false
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check @@required tags are valid"
+        uses: ./.github/actions/check-required-tags
+
+  # @@required: merge
   attestation-steps-guarded:
     # Check that every attest step and npm provenance publish runs only for public repositories, and that every cosign
     # signature uses a key and stays out of the public transparency log, so no private repository metadata is published
