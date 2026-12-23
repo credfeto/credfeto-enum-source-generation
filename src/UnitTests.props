@@ -43,6 +43,11 @@
             <_CoverageSettingsLines Include="      &lt;Exclude&gt;" />
             <_CoverageSettingsLines Include="        &lt;Source&gt;.%2AZLinq%5C.DropInGenerator.%2A&lt;/Source&gt;" />
             <_CoverageSettingsLines Include="        &lt;Source&gt;.%2AMicrosoft%5C.AspNetCore%5C.Http%5C.RequestDelegateGenerator.%2A&lt;/Source&gt;" />
+            <!-- Any other source generator: exclude generated sources by path (*.g.cs, *.generated.cs, Roslyn's generated/ output folder and anything compiled from obj/) so no generator has to be listed individually. -->
+            <_CoverageSettingsLines Include="        &lt;Source&gt;.%2A%5C.g%5C.cs$&lt;/Source&gt;" />
+            <_CoverageSettingsLines Include="        &lt;Source&gt;.%2A%5C.generated%5C.cs$&lt;/Source&gt;" />
+            <_CoverageSettingsLines Include="        &lt;Source&gt;.%2A[%5C%5C/]generated[%5C%5C/].%2A&lt;/Source&gt;" />
+            <_CoverageSettingsLines Include="        &lt;Source&gt;.%2A[%5C%5C/]obj[%5C%5C/].%2A%5C.cs$&lt;/Source&gt;" />
             <_CoverageSettingsLines Include="      &lt;/Exclude&gt;" />
             <_CoverageSettingsLines Include="    &lt;/Sources&gt;" />
             <_CoverageSettingsLines Include="  &lt;/CodeCoverage&gt;" />
