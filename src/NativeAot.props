@@ -1,3 +1,4 @@
+<!-- Maintain in repo: funfair-server-template -->
 <Project>
   <!-- Native AOT needs a concrete RID; the 'any' tool package is the framework-dependent fallback for platforms without a native package -->
   <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'any'">
