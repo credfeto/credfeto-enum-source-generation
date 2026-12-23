@@ -1,0 +1,87 @@
+--- # Fail if any @@required tag in a workflow is not a valid merge tag on a job
+# Maintain in repo: funfair-server-template
+name: "Check Required Tags"
+description: "Fails if an @@required tag in any workflow is not '# @@required: merge' on the line above a job"
+
+runs:
+  using: "composite"
+  # Sort order: execution order
+  steps:
+    - name: "Check @@required tags are valid"
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('fs');
+          const path = require('path');
+
+          const workflowsDir = path.join('.github', 'workflows');
+
+          // The branch-protection-sync action runs this check first, then makes the job below each tag a required check, so
+          // these are the only tag rules. A tag in any other case, after more than one # or at the end of another line is
+          // matched too, so it is reported rather than its required check being silently dropped.
+          const tagMarker = /^\s*(#[#\s]*)(@@required)\b(.*)$/i;
+          const trailingTag = /^\s*[^\s#].*\s#[#\s]*@@required\b/i;
+          const tagScope = /^:\s*(\S+)\s*$/;
+          const jobKey = /^  [A-Za-z0-9_.-]+:\s*$/;
+          // Blank lines and comments at column 0 do not end a top-level block.
+          const topLevelLine = /^[^\s#]/;
+          const jobsLine = /^jobs:(?:\s+#.*|\s*)$/;
+
+          // For each line, whether it is a job key: a key indented by two spaces inside the top-level jobs block.
+          const findJobKeys = lines => {
+            let inJobs = false;
+            return lines.map(line => {
+              if (topLevelLine.test(line)) {
+                inJobs = jobsLine.test(line);
+              }
+              return inJobs && jobKey.test(line);
+            });
+          };
+
+          const problemsWith = (line, isAboveJobKey) => {
+            if (trailingTag.test(line)) {
+              return ['the tag must be on its own line, not at the end of another line'];
+            }
+
+            const match = tagMarker.exec(line);
+            if (!match) {
+              return [];
+            }
+
+            const [, hashes, tagName, scopeText] = match;
+            // Sort order: the order the parts appear in the workflow (hashes, tag name, scope, next line)
+            return [
+              ...(hashes.trim() === '#' ? [] : ["the tag must follow a single '#'"]),
+              ...(tagName === '@@required' ? [] : ['the tag name must be lower case']),
+              ...(tagScope.exec(scopeText)?.[1] === 'merge' ? [] : ["the only valid scope is 'merge'"]),
+              ...(isAboveJobKey ? [] : ["the next line must be a job key in the 'jobs:' block"]),
+            ];
+          };
+
+          const findViolations = content => {
+            const lines = content.split(/\r?\n/);
+            const jobKeys = findJobKeys(lines);
+            return lines.flatMap((line, index) => {
+              const problems = problemsWith(line, jobKeys[index + 1]);
+              return problems.length === 0 ? [] : [{ startLine: index + 1, problems }];
+            });
+          };
+
+          const files = fs.readdirSync(workflowsDir)
+            .filter(name => name.endsWith('.yml') || name.endsWith('.yaml'))
+            .sort()
+            .map(name => path.join(workflowsDir, name));
+
+          let total = 0;
+          for (const file of files) {
+            for (const { startLine, problems } of findViolations(fs.readFileSync(file, 'utf8'))) {
+              core.error(`Invalid @@required tag, expected '# @@required: merge' directly above a job: ${problems.join('; ')}.`, { file, startLine });
+              total++;
+            }
+          }
+
+          if (total > 0) {
+            core.setFailed(`❌ Found ${total} invalid @@required tag(s).`);
+          } else {
+            core.info("✅ Every @@required tag is '# @@required: merge' directly above a job.");
+          }
