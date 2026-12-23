@@ -1,0 +1,602 @@
+--- # Tests the check-required-tags action against fixture workflows
+# Maintain in repo: funfair-server-template
+name: "Repo: Test check-required-tags action"
+on:
+  pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
+    branches:
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/check-required-tags/**"
+      - ".github/workflows/test-check-required-tags.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-check-required-tags:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      # The action inspects .github in the workspace root, so each fixture is written there
+      # and the action under test is checked out alongside it.
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          path: "template"
+          persist-credentials: false
+
+      - name: "Write fixtures"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+
+            // The tag is built from parts so neither the check nor the branch protection sync sees fixture tags in this workflow.
+            const tag = '@@' + 'required';
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const workflow = jobs => ['on: push', 'jobs:', ...jobs];
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const jobBody = ['    runs-on: ubuntu-latest', '    steps:', '      - run: "true"'];
+
+            // Sort order: the order the fixture steps run in; each file's lines are in file line order
+            const fixtures = {
+              clean: {
+                '.github/workflows/clean.yml': workflow([
+                  `  # ${tag}: merge`,
+                  '  tagged:',
+                  ...jobBody,
+                  '',
+                  '  untagged:',
+                  ...jobBody,
+                  '',
+                  `  # Not a merge gate, so it has no ${tag} tag`,
+                  '  mentioned:',
+                  ...jobBody,
+                  '',
+                  '# A comment at column 0 does not end the jobs block',
+                  `  # ${tag}: merge`,
+                  '  tagged-after-comment:',
+                  ...jobBody,
+                  '',
+                  '  commented: # Builds the code',
+                  ...jobBody,
+                  '',
+                  `  mentioned-after-key: # Not a merge gate, so it has no ${tag} tag`,
+                  ...jobBody,
+                ]),
+                '.github/workflows/clean.yaml': [
+                  'on: push',
+                  'jobs: # A comment after the key still starts the jobs block',
+                  `  # ${tag}: merge`,
+                  '  tagged-yaml:',
+                  ...jobBody,
+                ],
+                '.github/workflows/not-a-workflow.md': [`# ${tag}: release`],
+              },
+              'other-scope': {
+                '.github/workflows/other-scope.yml': workflow([
+                  `  # ${tag}: merge-queue`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'no-scope': {
+                '.github/workflows/no-scope.yml': workflow([
+                  `  # ${tag}`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'trailing-text': {
+                '.github/workflows/trailing-text.yml': workflow([
+                  `  # ${tag}: merge always`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'tag-name-case': {
+                '.github/workflows/tag-name-case.yml': workflow([
+                  `  # ${tag.toUpperCase()}: merge`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'scope-case': {
+                '.github/workflows/scope-case.yml': workflow([
+                  `  # ${tag}: Merge`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'repeated-hash': {
+                '.github/workflows/repeated-hash.yml': workflow([
+                  `  ## ${tag}: merge`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'same-line': {
+                '.github/workflows/same-line.yml': workflow([
+                  `  build: # ${tag}: merge`,
+                  ...jobBody,
+                ]),
+              },
+              'same-line-value': {
+                '.github/workflows/same-line-value.yml': workflow([
+                  `  build: {} # ${tag}: merge`,
+                ]),
+              },
+              'same-line-in-job': {
+                '.github/workflows/same-line-in-job.yml': workflow([
+                  '  build:',
+                  `    name: "Build #1" # ${tag}: merge`,
+                  ...jobBody,
+                ]),
+              },
+              'same-line-quoted-key': {
+                '.github/workflows/same-line-quoted-key.yml': workflow([
+                  `  "build": # ${tag}: merge`,
+                  ...jobBody,
+                ]),
+              },
+              'same-line-before-jobs': {
+                '.github/workflows/same-line-before-jobs.yml': [
+                  'on:',
+                  `  pull_request: # ${tag}: merge`,
+                  'jobs:',
+                  '  build:',
+                  ...jobBody,
+                ],
+              },
+              'blank-line': {
+                '.github/workflows/blank-line.yml': workflow([
+                  `  # ${tag}: merge`,
+                  '',
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'comment-line': {
+                '.github/workflows/comment-line.yml': workflow([
+                  `  # ${tag}: merge`,
+                  '  # Builds the code',
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+              'not-a-job': {
+                '.github/workflows/not-a-job.yml': workflow([
+                  '  build:',
+                  '    runs-on: ubuntu-latest',
+                  `    # ${tag}: merge`,
+                  '    steps:',
+                  '      - run: "true"',
+                ]),
+              },
+              'before-jobs': {
+                '.github/workflows/before-jobs.yml': [
+                  'on:',
+                  `  # ${tag}: merge`,
+                  '  pull_request:',
+                  'jobs:',
+                  '  build:',
+                  ...jobBody,
+                ],
+              },
+              'after-jobs': {
+                '.github/workflows/after-jobs.yml': workflow([
+                  '  build:',
+                  ...jobBody,
+                  'defaults:',
+                  `  # ${tag}: merge`,
+                  '  run:',
+                  '    shell: bash',
+                ]),
+              },
+              'inline-value': {
+                '.github/workflows/inline-value.yml': workflow([
+                  `  # ${tag}: merge`,
+                  '  build: {}',
+                ]),
+              },
+              crlf: {
+                '.github/workflows/crlf.yml': workflow([
+                  `  # ${tag}: release\r`,
+                  '  build:\r',
+                  ...jobBody,
+                ]),
+              },
+              'yaml-extension': {
+                '.github/workflows/yaml-extension.yaml': workflow([
+                  `  # ${tag}: release`,
+                  '  build:',
+                  ...jobBody,
+                ]),
+              },
+            };
+
+            // Each fixture gets its own folder; a later step copies one at a time into the workspace root.
+            const fixturesRoot = path.join(process.env.RUNNER_TEMP, 'required-tags-fixtures');
+            for (const [name, files] of Object.entries(fixtures)) {
+              for (const [file, lines] of Object.entries(files)) {
+                const target = path.join(fixturesRoot, name, file);
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                fs.writeFileSync(target, `${lines.join('\n')}\n`);
+              }
+            }
+
+      - name: "Use clean fixture"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "clean"
+        with:
+          script: &use-fixture |
+            const fs = require('fs');
+            const path = require('path');
+
+            const target = path.join(process.env.GITHUB_WORKSPACE, '.github');
+            fs.rmSync(target, { recursive: true, force: true });
+            fs.cpSync(path.join(process.env.RUNNER_TEMP, 'required-tags-fixtures', process.env.FIXTURE, '.github'), target, { recursive: true });
+
+      - name: "Clean fixture: every tag is valid"
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag with another scope"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "other-scope"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag with another scope"
+        id: other-scope
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag with no scope"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "no-scope"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag with no scope"
+        id: no-scope
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag with text after the scope"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "trailing-text"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag with text after the scope"
+        id: trailing-text
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag name in the wrong case"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "tag-name-case"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag name in the wrong case"
+        id: tag-name-case
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag scope in the wrong case"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "scope-case"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag scope in the wrong case"
+        id: scope-case
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag after a repeated #"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "repeated-hash"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag after a repeated #"
+        id: repeated-hash
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag at the end of a job key line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "same-line"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag at the end of a job key line"
+        id: same-line
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag at the end of a job key line with a value"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "same-line-value"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag at the end of a job key line with a value"
+        id: same-line-value
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag at the end of a line inside a job"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "same-line-in-job"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag at the end of a line inside a job"
+        id: same-line-in-job
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag at the end of a quoted job key line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "same-line-quoted-key"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag at the end of a quoted job key line"
+        id: same-line-quoted-key
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag at the end of a line before the jobs block"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "same-line-before-jobs"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag at the end of a line before the jobs block"
+        id: same-line-before-jobs
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag followed by a blank line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "blank-line"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag followed by a blank line"
+        id: blank-line
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag followed by another comment"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "comment-line"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag followed by another comment"
+        id: comment-line
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag on a key inside a job"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "not-a-job"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag on a key inside a job"
+        id: not-a-job
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag on a key before the jobs block"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "before-jobs"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag on a key before the jobs block"
+        id: before-jobs
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag on a key after the jobs block"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "after-jobs"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag on a key after the jobs block"
+        id: after-jobs
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: tag on a key with a value on its line"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "inline-value"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: tag on a key with a value on its line"
+        id: inline-value
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: bad tag in a file with CRLF line endings"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "crlf"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: bad tag in a file with CRLF line endings"
+        id: crlf
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: bad tag in a .yaml file"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "yaml-extension"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: bad tag in a .yaml file"
+        id: yaml-extension
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Assert offending tags were detected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          OTHER_SCOPE_OUTCOME: "${{steps.other-scope.outcome}}"
+          NO_SCOPE_OUTCOME: "${{steps.no-scope.outcome}}"
+          TRAILING_TEXT_OUTCOME: "${{steps.trailing-text.outcome}}"
+          TAG_NAME_CASE_OUTCOME: "${{steps.tag-name-case.outcome}}"
+          SCOPE_CASE_OUTCOME: "${{steps.scope-case.outcome}}"
+          REPEATED_HASH_OUTCOME: "${{steps.repeated-hash.outcome}}"
+          SAME_LINE_OUTCOME: "${{steps.same-line.outcome}}"
+          SAME_LINE_VALUE_OUTCOME: "${{steps.same-line-value.outcome}}"
+          SAME_LINE_IN_JOB_OUTCOME: "${{steps.same-line-in-job.outcome}}"
+          SAME_LINE_QUOTED_KEY_OUTCOME: "${{steps.same-line-quoted-key.outcome}}"
+          SAME_LINE_BEFORE_JOBS_OUTCOME: "${{steps.same-line-before-jobs.outcome}}"
+          BLANK_LINE_OUTCOME: "${{steps.blank-line.outcome}}"
+          COMMENT_LINE_OUTCOME: "${{steps.comment-line.outcome}}"
+          NOT_A_JOB_OUTCOME: "${{steps.not-a-job.outcome}}"
+          BEFORE_JOBS_OUTCOME: "${{steps.before-jobs.outcome}}"
+          AFTER_JOBS_OUTCOME: "${{steps.after-jobs.outcome}}"
+          INLINE_VALUE_OUTCOME: "${{steps.inline-value.outcome}}"
+          CRLF_OUTCOME: "${{steps.crlf.outcome}}"
+          YAML_EXTENSION_OUTCOME: "${{steps.yaml-extension.outcome}}"
+        with:
+          script: |
+            // Sort order: the order the offending fixture steps run in
+            const checks = [
+              { outcome: process.env.OTHER_SCOPE_OUTCOME, message: 'Tag with another scope was not detected' },
+              { outcome: process.env.NO_SCOPE_OUTCOME, message: 'Tag with no scope was not detected' },
+              { outcome: process.env.TRAILING_TEXT_OUTCOME, message: 'Tag with text after the scope was not detected' },
+              { outcome: process.env.TAG_NAME_CASE_OUTCOME, message: 'Tag name in the wrong case was not detected' },
+              { outcome: process.env.SCOPE_CASE_OUTCOME, message: 'Tag scope in the wrong case was not detected' },
+              { outcome: process.env.REPEATED_HASH_OUTCOME, message: 'Tag after a repeated # was not detected' },
+              { outcome: process.env.SAME_LINE_OUTCOME, message: 'Tag at the end of a job key line was not detected' },
+              { outcome: process.env.SAME_LINE_VALUE_OUTCOME, message: 'Tag at the end of a job key line with a value was not detected' },
+              { outcome: process.env.SAME_LINE_IN_JOB_OUTCOME, message: 'Tag at the end of a line inside a job was not detected' },
+              { outcome: process.env.SAME_LINE_QUOTED_KEY_OUTCOME, message: 'Tag at the end of a quoted job key line was not detected' },
+              { outcome: process.env.SAME_LINE_BEFORE_JOBS_OUTCOME, message: 'Tag at the end of a line before the jobs block was not detected' },
+              { outcome: process.env.BLANK_LINE_OUTCOME, message: 'Tag followed by a blank line was not detected' },
+              { outcome: process.env.COMMENT_LINE_OUTCOME, message: 'Tag followed by another comment was not detected' },
+              { outcome: process.env.NOT_A_JOB_OUTCOME, message: 'Tag on a key inside a job was not detected' },
+              { outcome: process.env.BEFORE_JOBS_OUTCOME, message: 'Tag on a key before the jobs block was not detected' },
+              { outcome: process.env.AFTER_JOBS_OUTCOME, message: 'Tag on a key after the jobs block was not detected' },
+              { outcome: process.env.INLINE_VALUE_OUTCOME, message: 'Tag on a key with a value on its line was not detected' },
+              { outcome: process.env.CRLF_OUTCOME, message: 'Bad tag in a file with CRLF line endings was not detected' },
+              { outcome: process.env.YAML_EXTENSION_OUTCOME, message: 'Bad tag in a .yaml file was not detected' },
+            ];
+
+            const missed = checks.filter(check => check.outcome !== 'failure');
+            for (const check of missed) {
+              core.error(`❌ ${check.message} (outcome: ${check.outcome})`);
+            }
+
+            if (missed.length !== 0) {
+              core.setFailed(`❌ ${missed.length} offending fixture tag(s) were not detected`);
+              return;
+            }
+
+            core.info('✅ Every offending fixture tag was detected');
