@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-
+<!-- Maintain in repo: funfair-server-template -->
 <Project>
     <!-- Hide any test results -->
     <ItemGroup>
