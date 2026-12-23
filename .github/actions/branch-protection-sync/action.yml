@@ -12,6 +12,10 @@ runs:
   using: composite
   # Sort order: execution order
   steps:
+    # A bad tag would silently drop a required check, so this fails, and the sync is skipped, unless every tag is valid.
+    - name: "Check @@required tags are valid"
+      uses: ./.github/actions/check-required-tags
+
     - name: "Sync Branch Protection"
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
@@ -26,46 +30,19 @@ runs:
           const GITHUB_ACTIONS_APP_ID = 'MDM6QXBwMTUzNjg=';
 
           const WORKFLOWS_DIR = '.github/workflows';
-          const TAG_MARKER_RE = /^\s*#\s*@@required\b(.*)$/;
-          const TAG_SCOPE_RE = /^:\s*(\S+)\s*$/;
-          const JOB_RE = /^  ([A-Za-z0-9_.-]+):\s*$/;
-          const MERGE_SCOPE = 'merge';
+          const TAG_RE = /^\s*#\s*@@required\b/;
 
           const requiredJobs = new Set();
-          const tagErrors = [];
 
           const files = fs.readdirSync(WORKFLOWS_DIR).filter(f => f.endsWith('.yml') || f.endsWith('.yaml'));
           for (const file of files) {
             const lines = fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf8').split(/\r?\n/);
-            for (let i = 0; i < lines.length; i++) {
-              const markerMatch = lines[i].match(TAG_MARKER_RE);
-              if (!markerMatch) continue;
-
-              const tagLine = i + 1;
-              const scopeMatch = markerMatch[1].match(TAG_SCOPE_RE);
-              if (!scopeMatch) {
-                tagErrors.push(`${file}:${tagLine}: malformed @@required tag '${lines[i].trim()}'; expected '# @@required: ${MERGE_SCOPE}'`);
-                continue;
+            lines.forEach((line, index) => {
+              if (TAG_RE.test(line)) {
+                // The previous step checked that every tag is a merge tag directly above a job key, such as '  build:'.
+                requiredJobs.add(lines[index + 1].trim().slice(0, -1));
               }
-
-              const scope = scopeMatch[1];
-              const jobMatch = (lines[i + 1] ?? '').match(JOB_RE);
-              if (!jobMatch) {
-                tagErrors.push(`${file}:${tagLine}: @@required tag (scope '${scope}') not immediately followed by a job key`);
-                continue;
-              }
-              if (scope !== MERGE_SCOPE) {
-                tagErrors.push(`${file}:${tagLine}: job '${jobMatch[1]}' has @@required scope '${scope}'; the only valid scope is '${MERGE_SCOPE}'`);
-                continue;
-              }
-              requiredJobs.add(jobMatch[1]);
-            }
-          }
-
-          // Any bad tag would silently drop a required check, so nothing is applied until every tag is valid.
-          if (tagErrors.length > 0) {
-            core.setFailed(`❌ ${tagErrors.length} invalid @@required tag(s); branch protection not changed:\n${tagErrors.join('\n')}`);
-            return;
+            });
           }
 
           const mainContexts = [...requiredJobs].sort();
