@@ -1,3 +1,4 @@
+<!-- Maintain in repo: funfair-server-template -->
 <Project>
     <!-- Ensure that SolutionDir is defined, as some build environments (e.g. dotnet watch) do not set it by default -->
     <PropertyGroup>
