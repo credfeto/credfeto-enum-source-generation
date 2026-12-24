@@ -60,14 +60,14 @@ Never hand-assemble a complex or multi-step operation from repeated calls, such 
 - **List open issues**, highest priority first: `mcp__cfwf__issue_list` with `repo`. **Search** one repository's issues: `mcp__cfwf__issue_search` with `repo`, `text` and, optionally, `state` (`open`, `closed` or `all`).
 - **Edit**: `mcp__cfwf__issue_edit` with `repo`, `issue` and `assignSelf` to assign yourself, or `title` and/or `body` (which replaces the whole body).
 - **Comment**: `mcp__cfwf__comment_add` with `repo`, `issue` and `body`. A posted comment cannot be edited, because no MCP tool covers it: post a short correcting comment instead.
-- **Read the top-level comments** with their bodies, oldest first (also works for a PR's conversation comments): `mcp__cfwf__issue_comments` with `repo`, `issue` and, optionally, `since` (`<YYYY-MM-DDTHH:MM:SSZ>`) and `author`.
+- **Read the top-level comments** with their bodies, oldest first (also works for a PR's conversation comments): `mcp__cfwf__issue_view` with `repo`, `issue`, `comments` and, optionally, `since` (`<YYYY-MM-DDTHH:MM:SSZ>`) and `author`.
 - **Post the implementation plan** (comment, then Blocked, then the board to Planning): `mcp__cfwf__issue_post_plan` with `repo`, `issue` and a `body` containing a line that is exactly `## Implementation Plan`.
 - **Ask a blocking question** (comment, then Blocked; the board is left as it is): `mcp__cfwf__issue_block` with `repo`, `issue` and a `body` holding the question, citing the instruction that requires the stop.
 - **Close** with a reason (optional comment first): `mcp__cfwf__issue_close` with `repo`, `issue`, `reason` (`completed` or `not-planned`) and, optionally, `body`. **Reopen**: `mcp__cfwf__issue_reopen` with `repo`, `issue` and, optionally, `body`.
 - **Link a sub-issue** to its parent (both in the same repository): `mcp__cfwf__issue_add_sub_issue` with `repo`, `issue` (the parent) and `subIssue` (the child).
 - **Label history** (when each label was added or removed, and by whom): `mcp__cfwf__label_history` with `repo`, `issue` or `pr`, and, optionally, `label`.
 
-Labels are in [Labels](#labels). `cfwf issue plan-status` lists who commented after the plan, without the bodies; read the bodies with `mcp__cfwf__issue_comments` and `since` set to the plan's time.
+Labels are in [Labels](#labels). `cfwf issue plan-status` lists who commented after the plan, without the bodies; read the bodies with `mcp__cfwf__issue_view` with `comments` and `since` set to the plan's time.
 
 ### Issue Titles (MANDATORY)
 
@@ -97,7 +97,6 @@ The other board commands are in [agent-roles.instructions.md](agent-roles.instru
 - **List open PRs** (optionally those for an issue, a head branch, or carrying every label given): `mcp__cfwf__pr_list` with `repo` and, optionally, `issue`, `head` and `labels`.
 - **Edit**: `mcp__cfwf__pr_edit` with `repo`, `pr` and `assignSelf` to assign yourself, or `title` and/or `body` (which replaces the whole body).
 - **Checks**: `mcp__cfwf__pr_checks` with `repo`, `pr` and, optionally, `all`, judges the required checks on the head once (passed, failed, pending, or none at all).
-- **When the PR was last marked ready**: `mcp__cfwf__pr_ready_at` with `repo` and `pr`.
 - **After merge**, judging the Actions runs on the merge commit on the base branch has no MCP tool: stop and report the gap, as [Choosing a GitHub Tool](#choosing-a-github-tool-mandatory) describes.
 - **Comment**: `mcp__cfwf__comment_add` with `repo`, `pr` and `body`. **Read every comment, review and review thread**, with the review decision: `mcp__cfwf__pr_comments` with `repo` and `pr`. **Reply to an inline review comment**: `mcp__cfwf__pr_reply` with `repo`, `pr`, `commentId` (the inline id) and `body`. **Start a new inline review comment** on a file and line (the head commit is read for you): `mcp__cfwf__pr_review_comment`, as [Inline PR Review Comments](#inline-pr-review-comments) describes.
 - **Ask a blocking question** (comment, then Blocked; the board is left as it is): `mcp__cfwf__pr_block` with `repo`, `pr` and a `body` holding the question or diagnosis, citing the instruction that requires the stop.
@@ -124,7 +123,7 @@ Set labels at creation time with `labels` on `mcp__cfwf__issue_create`, and read
 
 - **One repository's issues / pull requests**, by words in the title or body: `mcp__cfwf__issue_search` with `repo`, `text` and, optionally, `state` (`open`, `closed` or `all`); `mcp__cfwf__pr_search` with `repo`, `text` and, optionally, `state` (`open`, `closed`, `merged` or `all`) and `limit`.
 - **One repository's code** (its default branch, as GitHub indexes it), returning matching paths, never content: `mcp__cfwf__code_search` with `repo`, `text` and, optionally, `limit`.
-- **One owner's repositories**, by words in the name or description: `mcp__cfwf__repo_search` with `owner`, `text` and, optionally, `includeArchived` and `limit`.
+- **One owner's repositories**, by words in the name or description: `mcp__cfwf__repo_list` with `owner`, `text` and, optionally, `includeArchived`.
 
 `text` takes plain words only: no qualifiers, quoted phrases or `AND`/`OR`/`NOT`, as the tool's schema describes.
 
@@ -132,10 +131,10 @@ Set labels at creation time with `labels` on `mcp__cfwf__issue_create`, and read
 
 - **Default branch, visibility, merge methods and description**: `mcp__cfwf__repo_view` with `repo`. **Collaborators and roles**: `mcp__cfwf__repo_collaborators` with `repo`.
 - **Security advisories**: the repository's with `mcp__cfwf__repo_advisories` and `repo`, or one global advisory by GHSA id with `mcp__cfwf__advisory_view` and `ghsa`.
-- **The checks a branch requires**, from its protection and rulesets: `mcp__cfwf__branch_required_checks` with `repo` and `branch`.
-- **Releases and tags** (used when auditing GitHub Actions version pins, see [github-workflows.instructions.md](github-workflows.instructions.md)): `mcp__cfwf__release_view` or `mcp__cfwf__release_list` with `repo` (`<owner>/<action>`); `mcp__cfwf__tag_view` with `repo` and `tag`.
+- **The checks a branch requires**, from its protection and rulesets: `mcp__cfwf__pr_checks` with only `repo`, `branch` and `requiredOnly`, which lists the required check names without judging them.
+- **Releases and tags** (used when auditing GitHub Actions version pins, see [github-workflows.instructions.md](github-workflows.instructions.md)): `mcp__cfwf__release_list` with `repo` (`<owner>/<action>`), which lists the published releases newest first and flags the latest; `mcp__cfwf__tag_view` with `repo` and `tag`.
 - **Actions runs**: list them for a branch or commit with `mcp__cfwf__run_list` and `repo`, plus `branch` or `sha`, and, optionally, `workflow` and `limit`; a run's jobs with `mcp__cfwf__run_view`, `repo` and `run`; its failed steps' log tail with `mcp__cfwf__run_log`, `repo`, `run` and, optionally, `job` and `lines`; re-run its failed jobs with `mcp__cfwf__run_rerun`, `repo` and `run`.
-- **An owner's repositories** (archived ones left out unless asked for): `mcp__cfwf__repo_list` with `owner` and, optionally, `includeArchived`. **A repository's Actions workflows**: `mcp__cfwf__workflow_list` with `repo`.
+- **An owner's repositories** (archived ones left out unless asked for): `mcp__cfwf__repo_list` with `owner` and, optionally, `includeArchived` and `text`. **A repository's Actions workflows**: `mcp__cfwf__workflow_list` with `repo`.
 
 ## Raw API Calls
 
