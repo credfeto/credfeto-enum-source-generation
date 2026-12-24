@@ -1,0 +1,83 @@
+--- # Fail if any tracked file contains an em dash or an en dash
+# Maintain in repo: funfair-server-template
+name: "Check No Em Dashes"
+description: "Fails if any tracked text file in the repo contains an em dash (U+2014) or an en dash (U+2013)"
+
+outputs:
+  violations:
+    description: "JSON array of every dash found, each as 'file:line', in file then line order"
+    value: "${{steps.scan.outputs.violations}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Check for em dashes"
+      id: scan
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+
+          // The dashes are written as escapes so this action does not report itself.
+          const dash = /[\u2013\u2014]/;
+          const changelog = 'CHANGELOG.md';
+          const releasedHeading = /^## \[(?!Unreleased\])/i;
+
+          // Sort order: alphabetical, ascending, case-insensitive
+          const excludedPrefixes = [
+            'ai/global/',
+          ];
+
+          const files = execFileSync('git', ['ls-files', '-z', '--cached'], {
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024,
+          })
+            .split('\0')
+            .filter(Boolean)
+            .filter(file => !excludedPrefixes.some(prefix => file.startsWith(prefix)));
+
+          const violations = [];
+
+          for (const file of files) {
+            // Submodule gitlinks, symlinks and deleted files have no regular file content to read.
+            let stat;
+            try {
+              stat = fs.lstatSync(file);
+            } catch {
+              continue;
+            }
+
+            if (!stat.isFile()) {
+              continue;
+            }
+
+            const content = fs.readFileSync(file);
+            if (content.includes(0)) {
+              continue;
+            }
+
+            const lines = content.toString('utf8').split('\n');
+            for (let index = 0; index < lines.length; index++) {
+              // Released changelog history is immutable, so only the unreleased section is checked.
+              if (file === changelog && releasedHeading.test(lines[index])) {
+                break;
+              }
+
+              if (dash.test(lines[index])) {
+                const line = index + 1;
+                violations.push(`${file}:${line}`);
+                core.error(`❌ Em or en dash found: ${file}:${line}`, { file, startLine: line });
+              }
+            }
+          }
+
+          core.setOutput('violations', JSON.stringify(violations));
+
+          if (violations.length > 0) {
+            core.setFailed(`❌ Found ${violations.length} em or en dash(es).`);
+            return;
+          }
+
+          core.info('✅ No em or en dashes found.');
