@@ -16,7 +16,7 @@ inputs:
   version:
     description: "Stylelint version to install from npm"
     required: false
-    default: "18.2.0"
+    default: "18.3.0"
   # version-source: npm:stylelint-config-standard
   config-standard-version:
     description: "stylelint-config-standard version to install from npm"
