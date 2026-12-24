@@ -87,7 +87,7 @@ When a merge or rebase produces conflicting pins for the same action (or for run
 
 Whenever you add or modify a `uses:` reference, check all actions in that file are on the latest released version:
 
-- **P1.** For each `uses:`, call `mcp__cfwf__release_view` with `repo` `<owner>/<action>` and read its tag.
+- **P1.** For each `uses:`, call `mcp__cfwf__release_list` with `repo` `<owner>/<action>` and read the tag of the release flagged latest.
 - **P2.** If behind, update in the same commit: for a SHA-pinned action, resolve the new tag to its commit SHA (see above) and update both the SHA and the trailing version comment; for a tag-pinned action, update the tag directly.
 - **P3.** Never leave a file with a mix of updated and stale versions after touching it.
 
