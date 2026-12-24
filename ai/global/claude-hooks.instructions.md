@@ -178,8 +178,8 @@ the session ends:
   `Track requests to extend the command-allowlist` and `state` `open`,
   never by a remembered issue number. Then check whether its comments already list the same
   command, or an allow rule that would cover it, reading them with
-  `mcp__cfwf__issue_comments` with `repo` `credfeto/credfeto-orchestrator` and `issue` set to the
-  number found by title. If either read fails, go straight to P2; a duplicate request is harmless.
+  `mcp__cfwf__issue_view` with `repo` `credfeto/credfeto-orchestrator`, `issue` set to the
+  number found by title and `comments`. If either read fails, go straight to P2; a duplicate request is harmless.
 - **P2.** Otherwise, comment on that issue
   (`mcp__cfwf__comment_add` with `repo` `credfeto/credfeto-orchestrator`, `issue` set to the number
   found by title, and `body`) with the exact denied command, why the task needs it, and the repository the session is working in, building the body as
