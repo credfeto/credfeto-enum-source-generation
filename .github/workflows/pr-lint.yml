@@ -573,6 +573,36 @@ jobs:
       - name: "Check for prohibited files"
         uses: ./.github/actions/check-no-prohibited-files
 
+  no-em-dashes:
+    # Check that no tracked file in the whole repository contains an em dash or an en dash
+    if: github.event.pull_request.draft == false
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check for em dashes"
+        uses: ./.github/actions/check-no-em-dashes
+
   # @@required: merge
   no-expressions-in-scripts:
     # Check that no workflow expression is used inside a run: or script: body
