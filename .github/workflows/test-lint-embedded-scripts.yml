@@ -1,0 +1,765 @@
+--- # Tests the extract-embedded-scripts, lint-shellcheck-actions and lint-github-script actions against fixture files
+# Maintain in repo: funfair-server-template
+name: "Repo: Test embedded script lint actions"
+on:
+  pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
+    branches:
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
+    paths:
+      - ".github/actions/extract-embedded-scripts/**"
+      - ".github/actions/lint-eslint-install/**"
+      - ".github/actions/lint-github-script/**"
+      - ".github/actions/lint-shellcheck-actions/**"
+      - ".github/actions/lint-shellcheck-install/**"
+      - ".github/actions/run-shellcheck-wrapper/**"
+      - ".github/workflows/test-lint-embedded-scripts.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "${{github.workflow}}-${{github.ref}}"
+  cancel-in-progress: true
+
+# Read by the npm cache step, which a pull request from a fork skips, as pr-lint.yml's lint-code-* jobs do.
+env:
+  IS_FORK_PR: >-
+    ${{github.event_name == 'pull_request'
+    && github.event.pull_request.head.repo.full_name != github.repository}}
+
+# Pull requests from forks should not run on self-hosted runners, so they run every job on GitHub-hosted
+# runners instead. No job here needs a secret or write access, so they run unchanged otherwise.
+# The env context is not available to runs-on, so the fork test there is the check-runner anchor on the first job,
+# which every other job reuses as *check-runner.
+# The runs-on guard is best effort, not an enforced boundary: a pull_request run uses the workflow
+# files from the pull request's merge ref, so a fork can edit it. The enforced controls are the
+# repository or organisation settings that require approval for fork pull request workflows and
+# that stop self-hosted runner groups being used by public repositories or fork pull requests.
+jobs:
+  repo-info:
+    runs-on: &check-runner >-
+      ${{github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && 'ubuntu-latest'
+      || (startsWith(vars.CHECK_ENVIRONMENT, '[')
+      && fromJSON(vars.CHECK_ENVIRONMENT)
+      || vars.CHECK_ENVIRONMENT
+      || 'ubuntu-latest')}}
+    outputs:
+      is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Check repo visibility"
+        id: visibility
+        uses: ./.github/actions/check-repo-visibility
+
+  test-lint-embedded-scripts:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      # The lint actions call the shared actions through ./.github/actions, so the source is checked out in the
+      # workspace root.
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Setup npm Cache"
+        if: env.IS_FORK_PR != 'true'
+        uses: ./.github/actions/setup-build-cache
+        with:
+          use-nuget-cache: "${{vars.USE_NUGET_CACHE}}"
+          npm-cache: "${{vars.NPM_CACHE}}"
+
+      - name: "Install npm"
+        uses: ./.github/actions/npm-install
+        with:
+          # Fork code must not get the internal npm registry or its certificate, and a GitHub-hosted runner cannot reach
+          # that registry. The internal registry comes only from the npm cache, which setup-build-cache puts in
+          # env.NPM_REGISTRY when the cache is in use, and NPM_CACHE_CERT is that cache's certificate.
+          npm-cache-cert: "${{env.IS_FORK_PR != 'true' && vars.NPM_CACHE_CERT || ''}}"
+          npm-registry: >-
+            ${{env.IS_FORK_PR != 'true'
+            && runner.environment == 'self-hosted'
+            && env.NPM_REGISTRY
+            || ''}}
+
+      - name: "Install Python"
+        uses: ./.github/actions/python-install
+
+      # Each fixture set is a file list as select-files writes it: each path followed by a NUL. The github-script
+      # reference is built from parts, so a scan of this workflow's own text does not take a fixture line for one of its
+      # steps. Every failing fixture has a clean twin that goes through the same install, so a failure cannot come from
+      # a broken install alone.
+      - name: "Write fixtures"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            const directory = path.join(process.env.RUNNER_TEMP, 'lint-embedded-scripts-fixtures');
+            fs.mkdirSync(directory, { recursive: true });
+
+            const githubScript = 'actions/' + 'github-script@v0';
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const action = steps => ['name: "Fixture"', 'description: "Fixture"', 'runs:', '  using: composite', '  steps:', ...steps];
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const workflow = steps => ['on: push', 'jobs:', '  build:', '    runs-on: ubuntu-latest', '    steps:', ...steps];
+
+            // Sort order: alphabetical by file name, ascending, case-insensitive; each file's lines are in file line order
+            const fixtures = {
+              'bash-finding.yml': action([
+                '    - name: "Unquoted variable"',
+                '      shell: bash',
+                '      run: |',
+                '        echo "start"',
+                '        echo $HOME',
+              ]),
+              'clean-action.yml': action([
+                '    - name: "Clean action script"',
+                `      uses: ${githubScript}`,
+                '      with:',
+                '        script: |',
+                '          core.info(context.eventName);',
+              ]),
+              'clean-shell.yml': action([
+                '    - name: "Clean bash"',
+                '      shell: bash',
+                '      run: |',
+                '        echo "clean"',
+                '    - name: "Clean sh"',
+                '      shell: sh',
+                '      run: |',
+                '        echo "sh clean"',
+                '    - name: "One line"',
+                '      shell: bash',
+                '      run: echo "one line"',
+                '    - name: "Python is skipped"',
+                '      shell: python',
+                '      run: print($unquoted)',
+                '    - &shared',
+                '      name: "Shared"',
+                '      shell: bash',
+                '      run: |',
+                '        echo "shared"',
+                '    - *shared',
+              ]),
+              'clean-workflow.yml': workflow([
+                '      - name: "Clean script"',
+                `        uses: ${githubScript}`,
+                '        with:',
+                '          script: |',
+                '            const fs = require(\'node:fs\');',
+                '            const { data } = await github.rest.repos.get({ owner: context.repo.owner, repo: context.repo.repo });',
+                '            core.info(data.full_name);',
+                '            await exec.exec(\'true\');',
+                '            const globber = await glob.create(\'*\');',
+                '            await io.mkdirP(\'out\');',
+                '            const response = await fetch(\'https://example.com\');',
+                '            const client = getOctokit(\'token\');',
+                '            return fs.existsSync(\'out\') && response.ok && globber !== undefined && client !== octokit;',
+              ]),
+              'redeclared-argument.yml': workflow([
+                '      - name: "Redeclared argument"',
+                `        uses: ${githubScript}`,
+                '        with:',
+                '          script: |',
+                '            const core = require(\'@actions/core\');',
+                '            core.info(\'redeclared\');',
+              ]),
+              'sh-finding.yml': action([
+                '    - name: "POSIX test"',
+                '      shell: sh',
+                '      run: |',
+                '        value="a"',
+                '        if [[ "$value" = "a" ]]; then',
+                '          echo "matched"',
+                '        fi',
+              ]),
+              'syntax-error.yml': workflow([
+                '      - name: "Syntax error"',
+                `        uses: ${githubScript}`,
+                '        with:',
+                '          script: |',
+                '            const = 1;',
+              ]),
+              'undefined-name.yml': workflow([
+                '      - name: "Undefined name"',
+                `        uses: ${githubScript}`,
+                '        with:',
+                '          script: |',
+                '            const known = \'value\';',
+                '            core.info(known);',
+                '            core.info(undefinedName);',
+              ]),
+              'unused-inner-parameter.yml': workflow([
+                '      - name: "Unused inner parameter"',
+                `        uses: ${githubScript}`,
+                '        with:',
+                '          script: |',
+                '            const pick = (first, second) => first;',
+                '            core.info(String(pick(1, 2)));',
+              ]),
+            };
+
+            for (const [name, lines] of Object.entries(fixtures)) {
+              fs.writeFileSync(path.join(directory, name), `${lines.join('\n')}\n`);
+            }
+
+            // Sort order: alphabetical by set name, ascending, case-insensitive; each set's files are in the order of the bodies the assertion expects
+            const sets = {
+              'script-all': [
+                'clean-workflow.yml',
+                'clean-action.yml',
+                'undefined-name.yml',
+                'syntax-error.yml',
+                'redeclared-argument.yml',
+                'unused-inner-parameter.yml',
+              ],
+              'script-clean': ['clean-workflow.yml', 'clean-action.yml'],
+              'script-redeclared-argument': ['redeclared-argument.yml'],
+              'script-syntax-error': ['syntax-error.yml'],
+              'script-undefined-name': ['undefined-name.yml'],
+              'script-unused-inner-parameter': ['unused-inner-parameter.yml'],
+              'shell-all': ['clean-shell.yml', 'bash-finding.yml', 'sh-finding.yml'],
+              'shell-bash-finding': ['bash-finding.yml'],
+              'shell-clean': ['clean-shell.yml'],
+              'shell-sh-finding': ['sh-finding.yml'],
+            };
+
+            for (const [name, files] of Object.entries(sets)) {
+              fs.writeFileSync(path.join(directory, `${name}.files`), files.map(file => `${path.join(directory, file)}\0`).join(''));
+            }
+
+            core.info(`ℹ️ Wrote ${Object.keys(fixtures).length} fixture file(s) and ${Object.keys(sets).length} file list(s)`);
+
+      - name: "Extract the shell bodies"
+        id: extract-shell
+        uses: ./.github/actions/extract-embedded-scripts
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/shell-all.files"
+          kind: "shell"
+          folder: "test-extract-shell"
+
+      - name: "Extract the github-script bodies"
+        id: extract-script
+        uses: ./.github/actions/extract-embedded-scripts
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-all.files"
+          kind: "github-script"
+          folder: "test-extract-script"
+
+      - name: "Clean fixture: ShellCheck passes clean bash and sh bodies"
+        id: shell-clean
+        continue-on-error: true
+        uses: ./.github/actions/lint-shellcheck-actions
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/shell-clean.files"
+
+      - name: "Offending fixture: ShellCheck reports an unquoted variable in bash"
+        id: shell-bash-finding
+        continue-on-error: true
+        uses: ./.github/actions/lint-shellcheck-actions
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/shell-bash-finding.files"
+
+      - name: "Offending fixture: ShellCheck reports a bash-only test in sh"
+        id: shell-sh-finding
+        continue-on-error: true
+        uses: ./.github/actions/lint-shellcheck-actions
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/shell-sh-finding.files"
+
+      - name: "Clean fixture: ESLint passes clean github-script bodies"
+        id: script-clean
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-clean.files"
+
+      - name: "Offending fixture: ESLint reports an undefined name"
+        id: script-undefined-name
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-undefined-name.files"
+
+      - name: "Offending fixture: ESLint reports a syntax error"
+        id: script-syntax-error
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-syntax-error.files"
+
+      # The body uses the name it redeclares, so the only finding is the parse error github-script would hit.
+      - name: "Offending fixture: ESLint reports a redeclared github-script argument"
+        id: script-redeclared-argument
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-redeclared-argument.files"
+
+      # Only the github-script arguments are exempt from no-unused-vars, so an unused parameter of a function in the body
+      # is still a finding.
+      - name: "Offending fixture: ESLint reports an unused parameter of a function in the body"
+        id: script-unused-inner-parameter
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/script-unused-inner-parameter.files"
+
+      # Each extracted body is padded so that its lines are the YAML lines, which is what lets a lint action report a
+      # finding at its YAML line, so each expected line is looked for at the same line number in the extracted file.
+      # A later step sees only a composite action's outcome, not its annotations, so the file, line, column and title of
+      # each finding are read from the findings output the action fills from the values it annotates with.
+      - name: "Assert the actions behaved as expected"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SCRIPT_CLEAN_FINDINGS: "${{steps.script-clean.outputs.findings}}"
+          SCRIPT_CLEAN_OUTCOME: "${{steps.script-clean.outcome}}"
+          SCRIPT_COUNT: "${{steps.extract-script.outputs.count}}"
+          SCRIPT_MANIFEST: "${{steps.extract-script.outputs.manifest}}"
+          SCRIPT_REDECLARED_ARGUMENT_FINDINGS: "${{steps.script-redeclared-argument.outputs.findings}}"
+          SCRIPT_REDECLARED_ARGUMENT_OUTCOME: "${{steps.script-redeclared-argument.outcome}}"
+          SCRIPT_SYNTAX_ERROR_OUTCOME: "${{steps.script-syntax-error.outcome}}"
+          SCRIPT_UNDEFINED_NAME_FINDINGS: "${{steps.script-undefined-name.outputs.findings}}"
+          SCRIPT_UNDEFINED_NAME_OUTCOME: "${{steps.script-undefined-name.outcome}}"
+          SCRIPT_UNUSED_INNER_PARAMETER_FINDINGS: "${{steps.script-unused-inner-parameter.outputs.findings}}"
+          SCRIPT_UNUSED_INNER_PARAMETER_OUTCOME: "${{steps.script-unused-inner-parameter.outcome}}"
+          SHELL_BASH_FINDING_FINDINGS: "${{steps.shell-bash-finding.outputs.findings}}"
+          SHELL_BASH_FINDING_OUTCOME: "${{steps.shell-bash-finding.outcome}}"
+          SHELL_CLEAN_FINDINGS: "${{steps.shell-clean.outputs.findings}}"
+          SHELL_CLEAN_OUTCOME: "${{steps.shell-clean.outcome}}"
+          SHELL_COUNT: "${{steps.extract-shell.outputs.count}}"
+          SHELL_MANIFEST: "${{steps.extract-shell.outputs.manifest}}"
+          SHELL_SH_FINDING_FINDINGS: "${{steps.shell-sh-finding.outputs.findings}}"
+          SHELL_SH_FINDING_OUTCOME: "${{steps.shell-sh-finding.outcome}}"
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            let failed = false;
+            const fail = message => {
+              core.error(`❌ ${message}`);
+              failed = true;
+            };
+
+            // Sort order: the order the lint steps run in
+            const outcomes = [
+              { outcome: process.env.SHELL_CLEAN_OUTCOME, expected: 'success', message: 'ShellCheck on the clean bash and sh bodies' },
+              { outcome: process.env.SHELL_BASH_FINDING_OUTCOME, expected: 'failure', message: 'ShellCheck on the unquoted bash variable' },
+              { outcome: process.env.SHELL_SH_FINDING_OUTCOME, expected: 'failure', message: 'ShellCheck on the [[ ]] test in sh' },
+              { outcome: process.env.SCRIPT_CLEAN_OUTCOME, expected: 'success', message: 'ESLint on the clean github-script bodies' },
+              { outcome: process.env.SCRIPT_UNDEFINED_NAME_OUTCOME, expected: 'failure', message: 'ESLint on the undefined name' },
+              { outcome: process.env.SCRIPT_SYNTAX_ERROR_OUTCOME, expected: 'failure', message: 'ESLint on the syntax error' },
+              { outcome: process.env.SCRIPT_REDECLARED_ARGUMENT_OUTCOME, expected: 'failure', message: 'ESLint on the redeclared argument' },
+              { outcome: process.env.SCRIPT_UNUSED_INNER_PARAMETER_OUTCOME, expected: 'failure', message: 'ESLint on the unused inner parameter' },
+            ];
+            for (const { outcome, expected, message } of outcomes.filter(check => check.outcome !== check.expected)) {
+              fail(`${message} had outcome ${outcome}, not ${expected}`);
+            }
+
+            const readLines = file => fs.readFileSync(file, 'utf8').split('\n');
+
+            // The first expected line of each body is its first line, so it is also where the body starts.
+            const checkBody = (kind, manifest, expected) => {
+              const entries = manifest.filter(entry => entry.step === expected.step);
+              if (entries.length !== 1) {
+                fail(`${kind}: '${expected.step}' was extracted ${entries.length} time(s), not once`);
+                return;
+              }
+
+              const [entry] = entries;
+              if (path.basename(entry.file) !== expected.file || entry.shell !== expected.shell || entry.exact !== true) {
+                const actual = `file ${entry.file}, shell ${entry.shell} and exact ${entry.exact}`;
+                fail(`${kind}: '${expected.step}' has ${actual}, not ${expected.file}, ${expected.shell} and true`);
+                return;
+              }
+
+              const source = readLines(entry.file);
+              const extracted = readLines(entry.path);
+              expected.lines.forEach((text, position) => {
+                const index = source.findIndex(line => line.slice(entry.indent) === text);
+                if (index === -1 || extracted[index] !== text) {
+                  fail(`${kind}: '${expected.step}': '${text}' is not on its YAML line (${index + 1}) of the extracted body, at indent ${entry.indent}`);
+                  return;
+                }
+
+                if (position === 0 && entry.startLine !== index + 1) {
+                  fail(`${kind}: '${expected.step}' starts on line ${entry.startLine}, not ${index + 1}`);
+                }
+              });
+            };
+
+            const checkExtraction = (kind, count, manifestPath, expectations, skipped) => {
+              const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+              if (count !== `${expectations.length}` || manifest.length !== expectations.length) {
+                fail(`${kind}: ${count} body(ies) counted and ${manifest.length} in the manifest, not ${expectations.length}`);
+              }
+
+              expectations.forEach(expected => checkBody(kind, manifest, expected));
+              for (const step of skipped.filter(name => manifest.some(entry => entry.step === name))) {
+                fail(`${kind}: '${step}' was extracted, though it should have been skipped`);
+              }
+            };
+
+            // Sort order: the order the bodies appear in the fixture files, in file list order; each body's lines are in file line order, first line first
+            const shellBodies = [
+              { file: 'clean-shell.yml', step: 'Clean bash', shell: 'bash', lines: ['echo "clean"'] },
+              { file: 'clean-shell.yml', step: 'Clean sh', shell: 'sh', lines: ['echo "sh clean"'] },
+              { file: 'clean-shell.yml', step: 'One line', shell: 'bash', lines: ['echo "one line"'] },
+              { file: 'clean-shell.yml', step: 'Shared', shell: 'bash', lines: ['echo "shared"'] },
+              { file: 'bash-finding.yml', step: 'Unquoted variable', shell: 'bash', lines: ['echo "start"', 'echo $HOME'] },
+              { file: 'sh-finding.yml', step: 'POSIX test', shell: 'sh', lines: ['value="a"', 'if [[ "$value" = "a" ]]; then'] },
+            ];
+            checkExtraction('shell', process.env.SHELL_COUNT, process.env.SHELL_MANIFEST, shellBodies, ['Python is skipped']);
+
+            // Sort order: the order the bodies appear in the fixture files, in file list order; each body's lines are in file line order, first line first
+            const scriptBodies = [
+              { file: 'clean-workflow.yml', step: 'build / Clean script', shell: null, lines: ['const fs = require(\'node:fs\');'] },
+              { file: 'clean-action.yml', step: 'Clean action script', shell: null, lines: ['core.info(context.eventName);'] },
+              { file: 'undefined-name.yml', step: 'build / Undefined name', shell: null, lines: ['const known = \'value\';', 'core.info(undefinedName);'] },
+              { file: 'syntax-error.yml', step: 'build / Syntax error', shell: null, lines: ['const = 1;'] },
+              { file: 'redeclared-argument.yml', step: 'build / Redeclared argument', shell: null, lines: ['const core = require(\'@actions/core\');'] },
+              { file: 'unused-inner-parameter.yml', step: 'build / Unused inner parameter', shell: null, lines: ['const pick = (first, second) => first;'] },
+            ];
+            checkExtraction('github-script', process.env.SCRIPT_COUNT, process.env.SCRIPT_MANIFEST, scriptBodies, []);
+
+            const parseFindings = (label, json) => {
+              let parsed;
+              try {
+                parsed = JSON.parse(json);
+              } catch {
+                parsed = undefined;
+              }
+
+              if (!Array.isArray(parsed)) {
+                fail(`${label}: the findings output ${JSON.stringify(json)} is not a JSON array`);
+                return [];
+              }
+
+              return parsed;
+            };
+
+            // Sort order: the order the lint steps run in
+            const cleanFindings = [
+              { label: 'ShellCheck on the clean bash and sh bodies', json: process.env.SHELL_CLEAN_FINDINGS },
+              { label: 'ESLint on the clean github-script bodies', json: process.env.SCRIPT_CLEAN_FINDINGS },
+            ];
+            for (const { label, json } of cleanFindings) {
+              const findings = parseFindings(label, json);
+              if (findings.length !== 0) {
+                fail(`${label} listed ${findings.length} finding(s), not none: ${json}`);
+              }
+            }
+
+            // The expected line and column are found in the fixture file itself, not in the manifest, so a wrong indent or
+            // padding in the extraction shows up here too: the token's column in the YAML line is its column in the script
+            // plus the body's indent.
+            const fixtureDirectory = path.join(process.env.RUNNER_TEMP, 'lint-embedded-scripts-fixtures');
+            const checkFinding = expected => {
+              const file = path.join(fixtureDirectory, expected.file);
+              const source = readLines(file);
+              const index = source.findIndex(line => line.trim() === expected.text);
+              if (index === -1) {
+                fail(`${expected.label}: '${expected.text}' is not in ${expected.file}`);
+                return;
+              }
+
+              const want = { file, line: index + 1, column: source[index].indexOf(expected.token) + 1, title: expected.title };
+              const matching = parseFindings(expected.label, expected.json).filter(finding => `${finding.message}`.includes(expected.rule));
+              if (matching.length !== 1) {
+                fail(`${expected.label} listed ${matching.length} ${expected.rule} finding(s), not one: ${expected.json}`);
+                return;
+              }
+
+              const [finding] = matching;
+              const actual = { file: finding.file, line: finding.line, column: finding.column, title: finding.title };
+              if (Object.keys(want).some(key => actual[key] !== want[key])) {
+                fail(`${expected.label}: ${expected.rule} is at ${JSON.stringify(actual)}, not ${JSON.stringify(want)}`);
+              }
+
+              const prefix = `${want.file}:${want.line}:${want.column}: ${want.title}: ${expected.rule}`;
+              if (!finding.message.startsWith(prefix)) {
+                fail(`${expected.label}: ${expected.rule} has the message '${finding.message}', which does not start with '${prefix}'`);
+              }
+            };
+
+            // Sort order: the order the lint steps run in
+            const locatedFindings = [
+              {
+                label: 'ShellCheck on the unquoted bash variable',
+                json: process.env.SHELL_BASH_FINDING_FINDINGS,
+                file: 'bash-finding.yml',
+                title: 'Unquoted variable',
+                rule: 'SC2086',
+                text: 'echo $HOME',
+                token: '$HOME',
+              },
+              {
+                label: 'ShellCheck on the [[ ]] test in sh',
+                json: process.env.SHELL_SH_FINDING_FINDINGS,
+                file: 'sh-finding.yml',
+                title: 'POSIX test',
+                rule: 'SC3010',
+                text: 'if [[ "$value" = "a" ]]; then',
+                token: '[[',
+              },
+              {
+                label: 'ESLint on the undefined name',
+                json: process.env.SCRIPT_UNDEFINED_NAME_FINDINGS,
+                file: 'undefined-name.yml',
+                title: 'build / Undefined name',
+                rule: 'no-undef',
+                text: 'core.info(undefinedName);',
+                token: 'undefinedName',
+              },
+              {
+                label: 'ESLint on the redeclared argument',
+                json: process.env.SCRIPT_REDECLARED_ARGUMENT_FINDINGS,
+                file: 'redeclared-argument.yml',
+                title: 'build / Redeclared argument',
+                rule: 'Parsing error: Identifier \'core\' has already been declared',
+                text: 'const core = require(\'@actions/core\');',
+                token: 'core',
+              },
+              {
+                label: 'ESLint on the unused inner parameter',
+                json: process.env.SCRIPT_UNUSED_INNER_PARAMETER_FINDINGS,
+                file: 'unused-inner-parameter.yml',
+                title: 'build / Unused inner parameter',
+                rule: 'no-unused-vars',
+                text: 'const pick = (first, second) => first;',
+                token: 'second',
+              },
+            ];
+            locatedFindings.forEach(checkFinding);
+
+            if (failed) {
+              core.setFailed('❌ The embedded script lint actions did not behave as expected');
+              return;
+            }
+
+            core.info('✅ The embedded script lint actions behaved as expected');
+
+      - name: "Remove the fixtures and extracted bodies"
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/lint-embedded-scripts-fixtures" "$RUNNER_TEMP/test-extract-shell" "$RUNNER_TEMP/test-extract-script"
+
+  # Stubs stand in for npm and python, so any install the actions start leaves a marker and fails, and the test shows
+  # that a file list with no body installs nothing. Node itself is not installed: github-script brings its own.
+  test-lint-embedded-scripts-no-files:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [repo-info]
+    if: needs.repo-info.outputs.is_template == 'true'
+    runs-on: *check-runner
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Checkout Source"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: "Install stub npm and python"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            const stubDir = path.join(process.env.RUNNER_TEMP, 'stub-installers');
+            fs.mkdirSync(stubDir, { recursive: true });
+            // Sort order: alphabetical, ascending, case-insensitive
+            for (const name of ['npm', 'python', 'python3']) {
+              // Sort order: the stub script's line order
+              const stub = [
+                '#!/usr/bin/env bash',
+                `echo "${name} $*" >> "$RUNNER_TEMP/stub-installers/called"`,
+                `echo "Unexpected ${name} call: $*" >&2`,
+                'exit 1',
+                '',
+              ].join('\n');
+              const stubPath = path.join(stubDir, name);
+              fs.writeFileSync(stubPath, stub);
+              fs.chmodSync(stubPath, 0o755);
+            }
+
+            core.addPath(stubDir);
+
+      # The fixture names no shell and no github-script step anywhere in its text, so no file can hold a body.
+      - name: "Write fixture"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            const directory = path.join(process.env.RUNNER_TEMP, 'lint-embedded-scripts-fixtures');
+            fs.mkdirSync(directory, { recursive: true });
+
+            const setupNode = 'actions/' + 'setup-node@v0';
+            // Sort order: file line order (each entry is the next line of the generated YAML)
+            const lines = [
+              'name: "Fixture"',
+              'description: "Fixture"',
+              'runs:',
+              '  using: composite',
+              '  steps:',
+              '    - name: "Nothing to lint"',
+              `      uses: ${setupNode}`,
+            ];
+            const file = path.join(directory, 'none.yml');
+            fs.writeFileSync(file, `${lines.join('\n')}\n`);
+            fs.writeFileSync(path.join(directory, 'none.files'), `${file}\0`);
+
+      - name: "Extract from a file with no body"
+        id: extract-none
+        uses: ./.github/actions/extract-embedded-scripts
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/none.files"
+          kind: "shell"
+          folder: "test-extract-none"
+
+      - name: "No body: ShellCheck installs nothing and passes"
+        id: shell-none
+        continue-on-error: true
+        uses: ./.github/actions/lint-shellcheck-actions
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/none.files"
+
+      - name: "No body: ESLint installs nothing and passes"
+        id: script-none
+        continue-on-error: true
+        uses: ./.github/actions/lint-github-script
+        with:
+          files: "${{runner.temp}}/lint-embedded-scripts-fixtures/none.files"
+
+      - name: "Assert nothing was installed"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXTRACT_COUNT: "${{steps.extract-none.outputs.count}}"
+          EXTRACT_DIRECTORY: "${{steps.extract-none.outputs.directory}}"
+          EXTRACT_MANIFEST: "${{steps.extract-none.outputs.manifest}}"
+          SCRIPT_NONE_FINDINGS: "${{steps.script-none.outputs.findings}}"
+          SCRIPT_NONE_OUTCOME: "${{steps.script-none.outcome}}"
+          SHELL_NONE_FINDINGS: "${{steps.shell-none.outputs.findings}}"
+          SHELL_NONE_OUTCOME: "${{steps.shell-none.outcome}}"
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+
+            let failed = false;
+            const fail = message => {
+              core.error(`❌ ${message}`);
+              failed = true;
+            };
+
+            if (process.env.EXTRACT_COUNT !== '0') {
+              fail(`extract-embedded-scripts counted ${process.env.EXTRACT_COUNT} body(ies), not 0`);
+            }
+
+            const manifest = fs.existsSync(process.env.EXTRACT_MANIFEST) ? fs.readFileSync(process.env.EXTRACT_MANIFEST, 'utf8') : 'missing';
+            if (manifest !== '[]\n') {
+              fail(`extract-embedded-scripts wrote the manifest ${JSON.stringify(manifest)}, not an empty array`);
+            }
+
+            // Only the empty manifest is written, so any other entry is a failure. A wrongly selected file fails the job earlier, when extraction
+            // calls the stub npm; an install attempt by a lint action is caught by the stub check below, as those steps continue on error.
+            const entries = fs.readdirSync(process.env.EXTRACT_DIRECTORY);
+            if (entries.length !== 1 || entries[0] !== 'manifest.json') {
+              fail(`extract-embedded-scripts wrote ${JSON.stringify(entries)}, not only manifest.json, though no file could hold a body`);
+            }
+
+            // Sort order: the order the lint steps run in
+            const outcomes = [
+              { outcome: process.env.SHELL_NONE_OUTCOME, findings: process.env.SHELL_NONE_FINDINGS, message: 'lint-shellcheck-actions' },
+              { outcome: process.env.SCRIPT_NONE_OUTCOME, findings: process.env.SCRIPT_NONE_FINDINGS, message: 'lint-github-script' },
+            ];
+            for (const { outcome, message } of outcomes.filter(check => check.outcome !== 'success')) {
+              fail(`${message} had outcome ${outcome} with no body, not success`);
+            }
+
+            // The linting step is skipped with no body, so the empty array comes from the action's output default.
+            for (const { findings, message } of outcomes.filter(check => check.findings !== '[]')) {
+              fail(`${message} had the findings output ${JSON.stringify(findings)} with no body, not []`);
+            }
+
+            const called = path.join(process.env.RUNNER_TEMP, 'stub-installers', 'called');
+            if (fs.existsSync(called)) {
+              fail(`An installer was run with no body: ${fs.readFileSync(called, 'utf8').trim()}`);
+            }
+
+            if (failed) {
+              core.setFailed('❌ The embedded script lint actions did not skip their installs with no body');
+              return;
+            }
+
+            core.info('✅ With no body, the embedded script lint actions installed nothing and passed');
+
+      - name: "Remove the fixture and stubs"
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/lint-embedded-scripts-fixtures" "$RUNNER_TEMP/stub-installers" "$RUNNER_TEMP/test-extract-none"
