@@ -19,6 +19,7 @@ runs:
           const mappingKey = /^(\s*)(-\s+)?([^\s#:'"][^:]*?|"[^"]*"|'[^']*')\s*:(?:\s+(.*))?$/s;
           const blockScalarHeader = /^[|>](?:[+-][1-9]?|[1-9][+-]?)?(?:\s+#.*)?$/;
           const valueWithoutContent = /^(?:#.*|[&!]\S*)?$/;
+          // Sort order: alphabetical, ascending, case-insensitive
           const scriptKeys = new Set(['run', 'script']);
 
           const listFiles = () => {
