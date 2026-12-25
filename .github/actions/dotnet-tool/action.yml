@@ -35,6 +35,7 @@ runs:
 
           const install = () => {
             try {
+              // Sort order: command line order
               execFileSync('dotnet', [
                 'tool', 'install', '--local', toolName,
                 ...versionArgs,
