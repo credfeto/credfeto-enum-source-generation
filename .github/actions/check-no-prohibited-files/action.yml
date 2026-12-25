@@ -21,6 +21,7 @@ runs:
           let found = 0;
 
           for (const pattern of patterns) {
+            // Sort order: command line order
             const files = execFileSync('git', ['ls-files', '-z', '--cached', '--', pattern], {
               encoding: 'utf8',
               maxBuffer: 256 * 1024 * 1024,
