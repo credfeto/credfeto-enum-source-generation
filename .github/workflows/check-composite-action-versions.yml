@@ -2,6 +2,7 @@
 # Maintain in repo: funfair-server-template
 name: "Repo: Check composite action versions"
 on:
+  # Sort order: alphabetical, ascending, case-insensitive
   schedule:
     - cron: "30 3 * * *"
   workflow_dispatch:
@@ -53,6 +54,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   check-composite-action-versions:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
