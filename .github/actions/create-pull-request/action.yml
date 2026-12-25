@@ -115,7 +115,8 @@ runs:
               });
               if (existingPrs.length === 0) {
                 throw new Error(
-                  `Pull request creation reported "already exists" for ${sourceBranch} -> ${destinationBranch}, but no matching open pull request was found`
+                  `Pull request creation reported "already exists" for ${sourceBranch} -> ${destinationBranch}, but no matching open pull request was found`,
+                  { cause: err }
                 );
               }
               // pulls.list omits fields such as changed_files that pulls.create returns;
