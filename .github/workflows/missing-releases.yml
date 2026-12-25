@@ -3,11 +3,14 @@
 name: "Repo: Create missing releases"
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
       - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/workflows/missing-releases.yml"
       - "CHANGELOG.md"
+  # Sort order: alphabetical, ascending, case-insensitive
   schedule:
     - cron: "0 1 * * *"
 
