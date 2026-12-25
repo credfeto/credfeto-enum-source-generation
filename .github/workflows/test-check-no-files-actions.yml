@@ -3,8 +3,10 @@
 name: "Repo: Test check-no file actions"
 on:
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/actions/check-no-case-sensitivity-conflicts/**"
       - ".github/actions/check-no-ignored-files/**"
@@ -67,6 +69,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   test-check-no-file-actions:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
