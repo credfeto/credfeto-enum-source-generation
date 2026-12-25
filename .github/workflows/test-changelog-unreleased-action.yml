@@ -4,8 +4,9 @@
 name: "Repo: Test changelog-unreleased action"
 on:
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
     # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/actions/changelog-unreleased/**"
@@ -39,6 +40,7 @@ jobs:
       || 'ubuntu-latest')}}
     outputs:
       is_template: "${{steps.visibility.outputs.is-template}}"
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -66,9 +68,11 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   test-changelog-unreleased-action:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
+    # Sort order: execution order
     steps:
       - name: "Initialise Workspace"
         if: runner.environment == 'self-hosted'
@@ -114,8 +118,9 @@ jobs:
               'esac',
               '',
             ].join('\n');
-            fs.writeFileSync(path.join(stubDir, 'dotnet'), stub, { mode: 0o755 });
-            fs.chmodSync(path.join(stubDir, 'dotnet'), 0o755);
+            const stubPath = path.join(stubDir, 'dotnet');
+            fs.writeFileSync(stubPath, stub);
+            fs.chmodSync(stubPath, 0o755);
             core.addPath(stubDir);
 
       - name: "Unreleased section is read from the tool output"
