@@ -46,6 +46,7 @@ runs:
 
           const findInDependencies = (dependencies, parents) =>
             Object.entries(dependencies).flatMap(([name, entry]) => {
+              // Sort order: dependency path order, outermost package first
               const path = [...parents, name];
               const own = isFromOtherHost(entry) ? [{ name: path.join(' > '), resolved: entry.resolved }] : [];
               const nested = isObject(entry) && isObject(entry.dependencies) ? findInDependencies(entry.dependencies, path) : [];
