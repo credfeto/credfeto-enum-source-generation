@@ -3,12 +3,14 @@
 name: "PR: Update"
 on:
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     types:
       - opened
       - reopened
       - synchronize
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
 
 concurrency:
   group: "${{github.workflow}}-${{github.ref}}"
@@ -65,6 +67,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   info:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: |-
       needs.repo-info.outputs.is_template == 'true'
@@ -103,6 +106,7 @@ jobs:
 
             await core.summary
               .addHeading('Info')
+              // Sort order: header row first, then the rows in display order; each row is the property, then its value
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
                 ['Branch', `${process.env.GITHUB_HEAD_REF}`],
