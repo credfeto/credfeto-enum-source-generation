@@ -1,0 +1,197 @@
+--- # Lint the actions/github-script script: bodies of the given workflows and composite actions with ESLint
+# Maintain in repo: funfair-server-template
+name: "Lint: ESLint github-script scripts"
+description: >-
+  Extracts the actions/github-script script: bodies of the given workflows and composite actions through the shared
+  extract-embedded-scripts action, installs the pinned ESLint through the shared lint-eslint-install action and the
+  pinned @eslint/js and globals from npm, and lints each body in-process with ESLint's recommended rules, as the body of
+  the async function github-script runs it in, with the arguments github-script passes as its parameters and Node's
+  built-in globals.
+  Each finding is reported against its YAML line, and listed in the findings output. When there is no body it installs
+  nothing else and passes. Needs Node and npm from an earlier npm-install step (or a runner that has them), and uses the
+  npm configuration that step sets
+
+inputs:
+  files:
+    description: >-
+      Path of a file that holds the workflow and composite action files to lint, each followed by a NUL, as
+      select-files writes it
+    required: true
+  # @eslint/js must stay inside the major version of lint-eslint-install's ESLint pin, whose rules its recommended set
+  # names.
+  # version-source: npm:@eslint/js
+  eslint-js-version:
+    description: "@eslint/js version to install from npm, for ESLint's recommended rules"
+    required: false
+    default: "10.0.1"
+  # version-source: npm:globals
+  globals-version:
+    description: "globals version to install from npm, for Node's global variables"
+    required: false
+    default: "17.15.1"
+
+outputs:
+  findings:
+    description: >-
+      JSON array of the error annotations the action made, each with the file, line, column (null when the annotation has
+      none), title and message it was given, in the order made; an empty array when there was nothing to lint
+    value: "${{steps.lint.outputs.findings || '[]'}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Extract the github-script bodies"
+      id: extract
+      uses: ./.github/actions/extract-embedded-scripts
+      with:
+        files: "${{inputs.files}}"
+        kind: "github-script"
+        folder: "lint-github-script"
+
+    # The shared action holds the only ESLint pin. It installs into the folder that holds the extracted bodies, so the
+    # remove step below deletes everything this action writes.
+    - name: "Install ESLint"
+      id: eslint
+      if: steps.extract.outputs.count != '0'
+      uses: ./.github/actions/lint-eslint-install
+      with:
+        folder: "lint-github-script"
+
+    # npm install --no-save removes from its prefix every package it was not given, so each install has a prefix of its
+    # own in this action's folder: yaml in yaml, ESLint's packages together in npm, and these two in eslint-js and
+    # globals. npm's registry, retries and certificate come from the job-wide configuration the
+    # npm-install action sets. The install does not prefer npm's offline cache: it has no lock file, so an out-of-date
+    # cached package list makes it fail on a newer version. Only action.yml is distributed, so no lock file ships; the
+    # version inputs pin it.
+    - name: "Install @eslint/js and globals"
+      id: install
+      if: steps.extract.outputs.count != '0'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        DIRECTORY: "${{steps.eslint.outputs.directory}}"
+        ESLINT_JS_VERSION: "${{inputs.eslint-js-version}}"
+        GLOBALS_VERSION: "${{inputs.globals-version}}"
+      with:
+        script: |
+          const path = require('node:path');
+
+          // Sort order: the order of the version inputs
+          const packages = [
+            { name: 'eslint-js', spec: `@eslint/js@${process.env.ESLINT_JS_VERSION}` },
+            { name: 'globals', spec: `globals@${process.env.GLOBALS_VERSION}` },
+          ];
+          for (const { name, spec } of packages) {
+            const folder = path.join(process.env.DIRECTORY, name);
+            // Sort order: command line order
+            await exec.exec('npm', ['install', '--prefix', folder, '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', spec]);
+            core.setOutput(name, path.join(folder, 'node_modules'));
+            core.info(`ℹ️ Installed ${spec}`);
+          }
+
+    # github-script runs a body as the body of an AsyncFunction whose parameters are the names below, so each body is
+    # wrapped in an async function with the same parameters, and a body that redeclares one with let or const is a parse
+    # error, as it is when github-script runs it. Node's CommonJS module names (module, exports, __dirname, __filename)
+    # are not in scope there, so only Node's built-in globals are added. The opening goes on the last padding line, so
+    # no line number moves. ESLint's column counts a tab as one, as an annotation does. A parse error is a finding at
+    # its line.
+    - name: "Run ESLint"
+      id: lint
+      if: steps.extract.outputs.count != '0'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ESLINT_JS_MODULES: "${{steps.install.outputs.eslint-js}}"
+        ESLINT_MODULES: "${{steps.eslint.outputs.node-modules}}"
+        GLOBALS_MODULES: "${{steps.install.outputs.globals}}"
+        MANIFEST: "${{steps.extract.outputs.manifest}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const { Linter } = require(path.join(process.env.ESLINT_MODULES, 'eslint'));
+          const js = require(path.join(process.env.ESLINT_JS_MODULES, '@eslint', 'js'));
+          const globals = require(path.join(process.env.GLOBALS_MODULES, 'globals'));
+
+          // Sort order: the order github-script passes them
+          const scriptArguments = ['require', '__original_require__', 'github', 'octokit', 'getOctokit', 'context', 'core', 'exec', 'glob', 'io'];
+          // Sort order: flat config order, later entries take precedence
+          const config = [
+            {
+              languageOptions: {
+                ecmaVersion: 'latest',
+                sourceType: 'script',
+                globals: globals.nodeBuiltin,
+              },
+              rules: js.configs.recommended.rules,
+            },
+            // A body uses only the github-script arguments it needs, so an unused one of those is not a finding; any other
+            // unused parameter still is.
+            {
+              rules: { 'no-unused-vars': ['error', { argsIgnorePattern: `^(?:${scriptArguments.join('|')})$` }] },
+            },
+          ];
+
+          const opening = `(async function (${scriptArguments.join(', ')}) {`;
+          const wrap = body => {
+            const padding = body.length - body.replace(/^\n+/, '').length;
+            if (padding === 0) {
+              return { text: `${opening}\n${body}})();\n`, offset: 1 };
+            }
+
+            return { text: `${body.slice(0, padding - 1)}${opening}${body.slice(padding - 1)}})();\n`, offset: 0 };
+          };
+
+          // Each annotation goes into the findings output from the same values, so the output cannot differ from it.
+          const annotations = [];
+          const annotate = (message, { file, line, column = null, title }) => {
+            annotations.push({ file, line, column, title, message });
+            const properties = { file, startLine: line, title };
+            core.error(message, column === null ? properties : { ...properties, startColumn: column });
+          };
+
+          // The location is in the message as well, because a step shows only its first few annotations and the log line
+          // of an annotation carries only its message. Only the start is given: an annotation drops its columns when it
+          // spans more than one line.
+          const report = (entry, offset, message) => {
+            const line = message.line - offset;
+            const finding = message.ruleId === null ? message.message : `${message.ruleId}: ${message.message}`;
+            if (entry.exact) {
+              const column = message.column + entry.indent;
+              annotate(`${entry.file}:${line}:${column}: ${entry.step}: ${finding}`, { file: entry.file, line, column, title: entry.step });
+              return;
+            }
+
+            const scriptLine = line - entry.startLine + 1;
+            annotate(`${entry.file}:${entry.startLine}: ${entry.step}: ${finding} (line ${scriptLine} of the script; ${entry.note})`, {
+              file: entry.file,
+              line: entry.startLine,
+              title: entry.step,
+            });
+          };
+
+          const linter = new Linter();
+          const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST, 'utf8'));
+          // The output is set on every path, a throw included, so it lists every annotation made before the step fails.
+          try {
+            for (const entry of manifest) {
+              const { text, offset } = wrap(fs.readFileSync(entry.path, 'utf8'));
+              const messages = linter.verify(text, config, path.basename(entry.path));
+              messages.forEach(message => report(entry, offset, message));
+            }
+          } finally {
+            core.setOutput('findings', JSON.stringify(annotations));
+          }
+
+          // Each message makes exactly one annotation, so the annotations are the problem count.
+          if (annotations.length > 0) {
+            core.setFailed(`❌ ESLint reported ${annotations.length} problem(s) in ${manifest.length} script(s)`);
+            return;
+          }
+
+          core.info(`✅ ESLint found no problems in ${manifest.length} script(s)`);
+
+    - name: "Remove ESLint and the extracted scripts"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-github-script"
