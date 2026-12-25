@@ -1,0 +1,292 @@
+--- # Extract the shell run: bodies or the github-script script: bodies of workflows and composite actions to files
+# Maintain in repo: funfair-server-template
+name: "Extract embedded scripts"
+description: >-
+  Parses the given workflows and composite actions with pinned yaml from npm and writes each bash or sh run: body, or
+  each actions/github-script script: body, to its own file in a folder under the runner's temporary folder, on the line
+  numbers it has in the YAML file, with a JSON manifest of where each body came from. It holds the only pin of yaml. The
+  caller removes the folder when it ends. Needs Node and npm from an earlier npm-install step (or a runner that has
+  them), and uses the npm configuration that step sets
+
+inputs:
+  files:
+    description: >-
+      Path of a file that holds the workflow and composite action files to scan, each followed by a NUL, as select-files
+      writes it
+    required: true
+  kind:
+    description: >-
+      'shell' for the run: bodies of steps whose shell's first word is bash or sh, or 'github-script' for the
+      with.script bodies of actions/github-script steps
+    required: true
+  folder:
+    description: >-
+      Name of the folder under the runner's temporary folder to write the bodies and the manifest to and install yaml
+      in: lower-case letters and hyphens only, so it cannot leave the temporary folder
+    required: true
+  # version-source: npm:yaml
+  version:
+    description: "yaml version to install from npm"
+    required: false
+    default: "2.9.1"
+
+outputs:
+  count:
+    description: "Number of bodies extracted"
+    value: "${{steps.extract.outputs.count || '0'}}"
+  directory:
+    description: "Absolute path of the folder, which holds the manifest, the extracted bodies and the yaml install"
+    value: "${{steps.select.outputs.directory}}"
+  manifest:
+    description: >-
+      Absolute path of the JSON manifest: an array with, for each body, its source file, step label, start line, block
+      indent, shell, extracted file path, whether its lines are exact and, when they are not, a note
+    value: "${{steps.extract.outputs.manifest || steps.select.outputs.manifest}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The folder name becomes part of a path, so it must be a bare name. A body needs its shell's first word, or the
+    # github-script reference, written out in the file, so a file without it holds no body; when no file has it, yaml is
+    # not installed.
+    - name: "Select the files that can hold a body"
+      id: select
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FILES: "${{inputs.files}}"
+        FOLDER: "${{inputs.folder}}"
+        KIND: "${{inputs.kind}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const folder = process.env.FOLDER;
+          if (!/^[a-z][a-z-]*$/.test(folder)) {
+            core.setFailed('❌ The folder must be a bare name of lower-case letters and hyphens');
+            return;
+          }
+
+          // Sort order: alphabetical by kind, ascending, case-insensitive
+          const candidatePatterns = new Map([
+            ['github-script', /actions\/github-script@/],
+            ['shell', /\b(?:ba)?sh\b/],
+          ]);
+          const kind = process.env.KIND;
+          const pattern = candidatePatterns.get(kind);
+          if (pattern === undefined) {
+            core.setFailed(`❌ The kind must be 'shell' or 'github-script', not '${kind.replace(/[\r\n]/g, ' ')}'`);
+            return;
+          }
+
+          const files = fs.readFileSync(process.env.FILES, 'utf8').split('\0').filter(file => file.length > 0);
+          const candidates = files.filter(file => pattern.test(fs.readFileSync(file, 'utf8')));
+
+          const directory = path.join(process.env.RUNNER_TEMP, folder);
+          fs.mkdirSync(directory, { recursive: true });
+          core.setOutput('directory', directory);
+          core.setOutput('candidates', `${candidates.length}`);
+
+          if (candidates.length === 0) {
+            const manifest = path.join(directory, 'manifest.json');
+            fs.writeFileSync(manifest, '[]\n');
+            core.setOutput('manifest', manifest);
+            core.info(`ℹ️ None of the ${files.length} file(s) can hold a ${kind} body; nothing to extract`);
+            return;
+          }
+
+          fs.writeFileSync(path.join(directory, 'candidates'), candidates.map(file => `${file}\0`).join(''));
+          core.info(`ℹ️ ${candidates.length} of ${files.length} file(s) can hold a ${kind} body`);
+
+    # npm's registry, retries and certificate come from the job-wide configuration the npm-install action sets. The
+    # install does not prefer npm's offline cache: it has no lock file, so an out-of-date cached package list makes it
+    # fail on a newer version. Only action.yml is distributed, so no lock file ships; the version input pins it.
+    # yaml has a yaml folder of its own, because npm install --no-save removes from its prefix every package it was not
+    # given, and a caller can install other npm packages into the same folder.
+    # Each body is padded with blank lines so that its lines keep their YAML line numbers, and a linter's line numbers
+    # need no remapping. That holds only when the body's text is the source text, which is checked line by line.
+    - name: "Extract the bodies"
+      id: extract
+      if: steps.select.outputs.candidates != '0'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        DIRECTORY: "${{steps.select.outputs.directory}}"
+        KIND: "${{inputs.kind}}"
+        VERSION: "${{inputs.version}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          const directory = process.env.DIRECTORY;
+          const kind = process.env.KIND;
+          const prefix = path.join(directory, 'yaml');
+          // Sort order: command line order
+          await exec.exec('npm', ['install', '--prefix', prefix, '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', `yaml@${process.env.VERSION}`]);
+          const { LineCounter, Scalar, isAlias, isMap, isScalar, isSeq, parseDocument } = require(path.join(prefix, 'node_modules', 'yaml'));
+
+          const resolve = (doc, node) => (isAlias(node) ? node.resolve(doc) : node);
+          const valueAt = (doc, node, ...keys) =>
+            keys.reduce((current, key) => {
+              const map = resolve(doc, current);
+              return isMap(map) ? resolve(doc, map.get(key, true)) : undefined;
+            }, node);
+          const textAt = (doc, node, ...keys) => {
+            const value = valueAt(doc, node, ...keys);
+            return isScalar(value) && value.value !== null ? String(value.value) : undefined;
+          };
+
+          const stepsOf = doc => {
+            const root = doc.contents;
+            // Sort order: runs.steps first, then jobs in file order
+            const groups = [{ job: undefined, jobNode: undefined, steps: valueAt(doc, root, 'runs', 'steps') }];
+            const jobs = valueAt(doc, root, 'jobs');
+            for (const pair of isMap(jobs) ? jobs.items : []) {
+              const job = isScalar(pair.key) ? String(pair.key.value) : String(pair.key);
+              groups.push({ job, jobNode: resolve(doc, pair.value), steps: valueAt(doc, pair.value, 'steps') });
+            }
+
+            return groups.flatMap(({ job, jobNode, steps }) =>
+              (isSeq(steps) ? steps.items : [])
+                .map((item, index) => ({ step: resolve(doc, item), index }))
+                .filter(({ step }) => isMap(step))
+                .map(({ step, index }) => {
+                  const own = textAt(doc, step, 'name') ?? textAt(doc, step, 'id') ?? `steps[${index}]`;
+                  return { jobNode, label: job === undefined ? own : `${job} / ${own}`, step };
+                }),
+            );
+          };
+
+          // A workflow step without a shell takes the job's, then the workflow's, defaults.run.shell.
+          const shellBody = (doc, file, { jobNode, label, step }) => {
+            const scalar = valueAt(doc, step, 'run');
+            if (!isScalar(scalar)) {
+              return undefined;
+            }
+
+            const shell =
+              textAt(doc, step, 'shell') ??
+              textAt(doc, jobNode, 'defaults', 'run', 'shell') ??
+              textAt(doc, doc.contents, 'defaults', 'run', 'shell');
+            const firstWord = shell?.trim().split(/\s+/)[0];
+            if (firstWord !== 'bash' && firstWord !== 'sh') {
+              core.info(`ℹ️ ${file}: ${label}: skipped, its shell is ${shell ?? 'not set'}, not bash or sh`);
+              return undefined;
+            }
+
+            return { scalar, shell: firstWord };
+          };
+
+          const githubScriptBody = (doc, file, { step }) => {
+            const scalar = valueAt(doc, step, 'with', 'script');
+            const uses = textAt(doc, step, 'uses');
+            return uses?.startsWith('actions/github-script@') && isScalar(scalar) ? { scalar, shell: null } : undefined;
+          };
+
+          // Sort order: alphabetical by kind, ascending, case-insensitive
+          const kinds = new Map([
+            ['github-script', { extension: 'js', bodyOf: githubScriptBody }],
+            ['shell', { extension: 'sh', bodyOf: shellBody }],
+          ]);
+          const { extension, bodyOf } = kinds.get(kind);
+
+          const indentOf = line => line.length - line.trimStart().length;
+
+          // A literal block's lines are the source lines after its header, less the block indent.
+          const literalPlacement = (lines, line, bodyLines) => {
+            const sourceLines = lines.slice(line, line + bodyLines.length);
+            const indent = Math.min(...sourceLines.filter(text => text.trim() !== '').map(indentOf));
+            const exact = sourceLines.length === bodyLines.length && bodyLines.every((text, offset) => sourceLines[offset].slice(indent) === text);
+            return exact ? { startLine: line + 1, indent } : undefined;
+          };
+
+          const plainPlacement = (text, lineCounter, scalar, body, line, col) => {
+            const onOneLine = lineCounter.linePos(scalar.range[1]).line === line;
+            return onOneLine && text.slice(scalar.range[0], scalar.range[1]) === body ? { startLine: line, indent: col - 1 } : undefined;
+          };
+
+          const placementOf = (text, lines, lineCounter, scalar, body) => {
+            const { line, col } = lineCounter.linePos(scalar.range[0]);
+            const bodyLines = body.replace(/\n$/, '').split('\n');
+            const exact =
+              scalar.type === Scalar.BLOCK_LITERAL
+                ? literalPlacement(lines, line, bodyLines)
+                : scalar.type === Scalar.PLAIN
+                  ? plainPlacement(text, lineCounter, scalar, body, line, col)
+                  : undefined;
+            if (exact !== undefined) {
+              return { ...exact, exact: true, note: null };
+            }
+
+            return {
+              startLine: line,
+              indent: 0,
+              exact: false,
+              note: `Not a literal block or a one-line plain scalar, so its lines are not the YAML lines; report findings against line ${line}`,
+            };
+          };
+
+          const scripts = path.join(directory, 'scripts');
+          fs.mkdirSync(scripts, { recursive: true });
+          const manifest = [];
+          let unparsed = 0;
+
+          const extractFrom = file => {
+            const text = fs.readFileSync(file, 'utf8');
+            const lineCounter = new LineCounter();
+            const doc = parseDocument(text, { lineCounter, prettyErrors: false });
+            if (doc.errors.length > 0) {
+              for (const error of doc.errors) {
+                const { line, col } = lineCounter.linePos(error.pos[0]);
+                core.error(error.message, { file, startLine: line, startColumn: col });
+              }
+              unparsed++;
+              return;
+            }
+
+            const lines = text.split('\n');
+            const seen = new Set();
+            for (const entry of stepsOf(doc)) {
+              const found = bodyOf(doc, file, entry);
+              if (found === undefined || found.scalar.value === null || String(found.scalar.value).trim() === '') {
+                continue;
+              }
+
+              // An anchored body reached again through an alias is the same node, so it is written once.
+              const key = `${found.scalar.range[0]}:${found.shell}`;
+              if (seen.has(key)) {
+                continue;
+              }
+              seen.add(key);
+
+              const body = String(found.scalar.value);
+              const placement = placementOf(text, lines, lineCounter, found.scalar, body);
+              const bodyPath = path.join(scripts, `${String(manifest.length + 1).padStart(4, '0')}.${extension}`);
+              fs.writeFileSync(bodyPath, '\n'.repeat(placement.startLine - 1) + body + (body.endsWith('\n') ? '' : '\n'));
+              manifest.push({
+                file,
+                step: entry.label,
+                startLine: placement.startLine,
+                indent: placement.indent,
+                shell: found.shell,
+                path: bodyPath,
+                exact: placement.exact,
+                note: placement.note,
+              });
+            }
+          };
+
+          const candidates = fs.readFileSync(path.join(directory, 'candidates'), 'utf8').split('\0').filter(file => file.length > 0);
+          candidates.forEach(extractFrom);
+
+          if (unparsed > 0) {
+            core.setFailed(`❌ ${unparsed} file(s) could not be parsed as YAML`);
+            return;
+          }
+
+          const manifestPath = path.join(directory, 'manifest.json');
+          fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+          core.setOutput('count', `${manifest.length}`);
+          core.setOutput('manifest', manifestPath);
+          core.info(`ℹ️ Extracted ${manifest.length} ${kind} body(ies) from ${candidates.length} file(s)`);
