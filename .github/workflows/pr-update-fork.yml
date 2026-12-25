@@ -14,7 +14,7 @@ on:
       - synchronize
     # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
 
 concurrency:
   group: "${{github.workflow}}-${{github.event.pull_request.number}}"
