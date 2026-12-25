@@ -12,14 +12,16 @@ on:
   # secret, but it also means local uses: ./.github/actions/... references have nothing to load,
   # so any logic that would otherwise live in a local composite action is inlined here instead.
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     types:
-      - opened
       - edited
+      - opened
+      - ready_for_review
       - reopened
       - synchronize
-      - ready_for_review
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
 
 permissions:
   contents: read
