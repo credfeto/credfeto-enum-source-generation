@@ -293,6 +293,7 @@ runs:
         NUGET_PACK: "${{inputs.nuget-pack}}"
       with:
         script: |
+          // Sort order: the order of the step's env: entries
           const names = [
             'NUGET_FEED_TYPE', 'PROJECT_TO_PUBLISH', 'NUGET_FEED',
             'NUGET_PUBLIC_RESTORE_FEED_CACHE', 'NUGET_PUBLIC_RESTORE_FEED',
