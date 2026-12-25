@@ -242,6 +242,7 @@ runs:
 
           const listInstalledSdks = () => {
             try {
+              // Sort order: command line order
               return execFileSync(dotnetBin, ['--list-sdks'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
                 .split('\n')
                 .map((line) => line.trim().split(/\s+/)[0])
