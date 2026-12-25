@@ -45,7 +45,7 @@ runs:
           let entries;
           try {
             entries = fs.readdirSync(resultsDir);
-          } catch (e) {
+          } catch {
             core.info(`ℹ️ results directory not found; nothing to merge`);
             return;
           }
