@@ -74,6 +74,7 @@ runs:
             requiresCommitSignatures: false,
           };
 
+          // Sort order: main first, then the release branch patterns, release/* before hotfix/*
           const TARGETS = [
             { pattern: 'main', contexts: mainContexts },
             { pattern: 'release/*', contexts: releaseContexts },
