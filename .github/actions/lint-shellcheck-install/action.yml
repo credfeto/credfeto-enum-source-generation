@@ -3,9 +3,9 @@
 name: "Lint: install ShellCheck"
 description: >-
   Installs pinned ShellCheck (shellcheck-py) from PyPI into a virtual environment in a folder under the runner's
-  temporary folder. It holds the only pin of shellcheck-py, which lint-actionlint and lint-shellcheck install through
-  it. The caller removes the folder when it ends. Needs Python from an earlier python-install step (or a runner that has
-  it)
+  temporary folder. It holds the only pin of shellcheck-py, which lint-actionlint, lint-shellcheck and
+  lint-shellcheck-actions install through it. The caller removes the folder when it ends. Needs Python from an earlier
+  python-install step (or a runner that has it)
 
 inputs:
   folder:
