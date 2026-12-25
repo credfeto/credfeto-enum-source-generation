@@ -22,7 +22,7 @@ runs:
           const tagMarker = /^\s*(#[#\s]*)(@@required)\b(.*)$/i;
           const trailingTag = /^\s*[^\s#].*\s#[#\s]*@@required\b/i;
           const tagScope = /^:\s*(\S+)\s*$/;
-          const jobKey = /^  [A-Za-z0-9_.-]+:\s*$/;
+          const jobKey = /^ {2}[A-Za-z0-9_.-]+:\s*$/;
           // Blank lines and comments at column 0 do not end a top-level block.
           const topLevelLine = /^[^\s#]/;
           const jobsLine = /^jobs:(?:\s+#.*|\s*)$/;
