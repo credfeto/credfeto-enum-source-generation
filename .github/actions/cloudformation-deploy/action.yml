@@ -139,6 +139,7 @@ runs:
           const notificationArgs = snsArn === '' ? [] : ['--notification-arns', snsArn];
 
           try {
+            // Sort order: command line order
             execFileSync('aws', [
               'cloudformation', 'deploy',
               '--template-file', process.env.CLOUD_FORMATION_TEMPLATE_FILE,
