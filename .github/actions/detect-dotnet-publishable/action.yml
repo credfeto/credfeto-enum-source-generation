@@ -123,9 +123,10 @@ runs:
           }
           const project = setProject || detectedProject;
 
+          // Sort order: alphabetical by os, then arch, ascending, case-insensitive
           const platforms = [
-            { os: 'Linux', arch: 'X64', docker: 'linux-x64', container: 'linux/amd64' },
             { os: 'Linux', arch: 'ARM64', docker: 'linux-arm64', container: 'linux/arm64' },
+            { os: 'Linux', arch: 'X64', docker: 'linux-x64', container: 'linux/amd64' },
           ];
           const runner = `${process.env.RUNNER_OS}/${process.env.RUNNER_ARCH}`;
           const runnerPlatform = platforms.find(p => p.os === process.env.RUNNER_OS && p.arch === process.env.RUNNER_ARCH);
