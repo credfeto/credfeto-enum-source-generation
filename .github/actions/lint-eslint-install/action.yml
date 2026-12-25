@@ -1,0 +1,99 @@
+--- # Install the pinned ESLint, @typescript-eslint/parser, TypeScript and jiti npm packages under the runner's temporary folder
+# Maintain in repo: funfair-server-template
+name: "Lint: install ESLint"
+description: >-
+  Installs pinned ESLint, @typescript-eslint/parser, TypeScript and jiti from npm into a folder under the runner's
+  temporary folder. It holds the only pins of those packages, which lint-eslint and lint-github-script install through
+  it. The caller removes the folder when it ends. Needs Node and npm from an earlier npm-install step (or a runner that has them), and uses the
+  npm configuration that step sets
+
+inputs:
+  folder:
+    description: >-
+      Name of the folder under the runner's temporary folder to install the packages in: lower-case letters and hyphens
+      only, so it cannot leave the temporary folder
+    required: true
+  # ESLint must stay inside @typescript-eslint/parser's ESLint peer range, which the newest ESLint release can be outside.
+  # version-source: npm-peer:eslint:fits:parser-version
+  version:
+    description: "ESLint version to install from npm"
+    required: false
+    default: "10.17.0"
+  # version-source: npm:@typescript-eslint/parser
+  parser-version:
+    description: "@typescript-eslint/parser version to install from npm, for an ESLint flat config that requires it"
+    required: false
+    default: "8.77.0"
+  # TypeScript must stay inside @typescript-eslint/parser's TypeScript peer range, which the newest TypeScript release can
+  # be outside.
+  # version-source: npm-peer:typescript:fits:parser-version
+  typescript-version:
+    description: "TypeScript version to install from npm, as the @typescript-eslint/parser peer dependency"
+    required: false
+    default: "6.0.3"
+  # ESLint needs jiti 2.2 or later to load a TypeScript flat config, and declares it only as an optional peer dependency.
+  # version-source: npm:jiti
+  jiti-version:
+    description: "jiti version to install from npm, for an ESLint flat config written in TypeScript"
+    required: false
+    default: "2.7.0"
+
+outputs:
+  directory:
+    description: "Absolute path of the folder, which holds the npm install and any files the caller adds beside it"
+    value: "${{steps.install.outputs.directory}}"
+  eslint:
+    description: "Absolute path of the installed eslint"
+    value: "${{steps.install.outputs.eslint}}"
+  node-modules:
+    description: "Absolute path of the node_modules folder that holds the installed packages"
+    value: "${{steps.install.outputs.node-modules}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    # The folder name becomes part of a path, so it must be a bare name.
+    # npm's registry, retries and certificate come from the job-wide configuration the npm-install action sets. The
+    # install does not prefer npm's offline cache: it has no lock file, so an out-of-date cached package list makes it
+    # fail on a newer version. Only action.yml is distributed, so no lock file ships; the version inputs pin it.
+    - name: "Install ESLint"
+      id: install
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        FOLDER: "${{inputs.folder}}"
+        VERSION: "${{inputs.version}}"
+        PARSER_VERSION: "${{inputs.parser-version}}"
+        TYPESCRIPT_VERSION: "${{inputs.typescript-version}}"
+        JITI_VERSION: "${{inputs.jiti-version}}"
+      with:
+        script: |
+          const path = require('node:path');
+
+          const folder = process.env.FOLDER;
+          if (!/^[a-z][a-z-]*$/.test(folder)) {
+            core.setFailed('❌ The folder must be a bare name of lower-case letters and hyphens');
+            return;
+          }
+
+          const directory = path.join(process.env.RUNNER_TEMP, folder);
+          const prefix = path.join(directory, 'npm');
+          const nodeModules = path.join(prefix, 'node_modules');
+          const eslint = path.join(nodeModules, '.bin', 'eslint');
+
+          // Sort order: the order of the version inputs
+          const packages = [
+            `eslint@${process.env.VERSION}`,
+            `@typescript-eslint/parser@${process.env.PARSER_VERSION}`,
+            `typescript@${process.env.TYPESCRIPT_VERSION}`,
+            `jiti@${process.env.JITI_VERSION}`,
+          ];
+          // Sort order: command line order
+          await exec.exec('npm', ['install', '--prefix', prefix, '--ignore-scripts', '--no-audit', '--no-fund', '--no-save', ...packages]);
+          // Sort order: command line order
+          const { stdout: installed } = await exec.getExecOutput(eslint, ['--version']);
+
+          core.setOutput('directory', directory);
+          core.setOutput('eslint', eslint);
+          core.setOutput('node-modules', nodeModules);
+          core.info(`ℹ️ Installed ESLint ${installed.trim()}`);
