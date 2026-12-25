@@ -22,12 +22,14 @@ runs:
           const baseRef = process.env.BASE_REF;
           let output;
           try {
+            // Sort order: command line order
             const args = ['diff', '--name-only', '--no-renames', '--merge-base', `origin/${baseRef}`, 'HEAD'];
             output = execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
           } catch {
             core.setFailed(`❌ Failed to list the files changed against origin/${baseRef.replace(/[\r\n]/g, ' ')}`);
             return;
           }
+          // Sort order: alphabetical, ascending, case-insensitive
           const changelogs = new Set(['changelog.md', 'src/changelog.md']);
           const files = output.split('\n').map(f => f.replace(/\r$/, '')).filter(f => f.length > 0);
           if (files.length > 0 && files.every(f => changelogs.has(f.toLowerCase()))) {
