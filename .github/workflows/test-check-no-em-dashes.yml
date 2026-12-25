@@ -3,8 +3,10 @@
 name: "Repo: Test check-no-em-dashes action"
 on:
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/actions/check-no-em-dashes/**"
       - ".github/workflows/test-check-no-em-dashes.yml"
@@ -65,6 +67,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   test-check-no-em-dashes:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
