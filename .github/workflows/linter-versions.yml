@@ -95,6 +95,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   bump-linter-versions:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *maintenance-runner
@@ -219,6 +220,7 @@ jobs:
             // npm peer ranges: ^, ~, >=, >, <=, <, = or bare versions with x and * wildcards, joined by spaces (and) or
             // || (or). Any other syntax, such as hyphen ranges or prerelease tags, is rejected so nothing is bumped on a guess.
             const comparatorPattern = /^(\^|~|>=|<=|>|<|=)?v?(\d+|[xX*])(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/;
+            // Sort order: the version's parts, major first, then the zero padding
             const fillVersion = parts => [...parts, 0, 0, 0].slice(0, 3).join('.');
             const nextVersion = (parts, index) => fillVersion([...parts.slice(0, index), parts[index] + 1]);
             const boundsFor = (operator, parts) => {
@@ -501,9 +503,11 @@ jobs:
             // every other npm-peer input on that sibling, so none of them is written out of step with the others.
             const holdBackSibling = ({ relative, lines, original, links, bumped, inputs }, siblingName, peerName) => {
               const followers = [...inputs].filter(([, input]) => input.kind === 'npm-peer' && input.identifier.split(':')[2] === siblingName);
+              // Sort order: the sibling first, then its npm-peer followers in file order
               for (const name of [siblingName, ...followers.map(([follower]) => follower)].filter(input => bumped.has(input))) {
                 const { defaultIndex } = inputs.get(name);
                 const linked = links.checksums.filter(checksum => checksum.versionInput === name).map(checksum => checksum.defaultIndex);
+                // Sort order: the default's line first, then its linked checksum lines in file order
                 for (const index of [defaultIndex, ...linked]) {
                   lines[index] = original[index];
                 }
@@ -525,6 +529,7 @@ jobs:
               // npm-peer sources are resolved after the rest, against the versions their sibling inputs were just bumped
               // to; when one fails, its sibling and every other npm-peer input on that sibling are held back, so a
               // constrained group is never written out of step.
+              // Sort order: execution order, the other sources' pass first, then the npm-peer pass
               for (const peerPass of [false, true]) {
                 const siblings = peerPass ? annotatedVersions(lines) : new Map();
                 for (let i = 0; i < lines.length; i++) {
