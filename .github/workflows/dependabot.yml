@@ -3,9 +3,11 @@
 name: "Dependabot: Rebase"
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
   release:
+    # Sort order: alphabetical, ascending, case-insensitive
     types: [published]
 
 concurrency:
