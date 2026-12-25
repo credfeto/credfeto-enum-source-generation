@@ -4,17 +4,20 @@ name: "PR: Find branches without PR's"
 
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
       - "main"
+    # Sort order: this workflow first, then actions alphabetical, ascending, case-insensitive
     paths:
       - ".github/workflows/create-prs-for-stale-branches.yml"
+      - ".github/actions/assign-pr/**"
       - ".github/actions/check-required-secret/**"
+      - ".github/actions/create-pull-request/**"
+      - ".github/actions/delete-branch/**"
       - ".github/actions/find-pull-request/**"
       - ".github/actions/read-file/**"
-      - ".github/actions/assign-pr/**"
-      - ".github/actions/create-pull-request/**"
       - ".github/actions/sync-labels/**"
-      - ".github/actions/delete-branch/**"
+  # Sort order: alphabetical, ascending, case-insensitive
   schedule:
     - cron: "0 1 * * *"
 
@@ -73,8 +76,11 @@ jobs:
             const { data: repo } = await github.rest.repos.get({ owner: context.repo.owner, repo: context.repo.repo });
             const defaultBranch = repo.default_branch;
 
+            // Sort order: the order of the destructured results
             const [{ stdout: commitMsgRaw }, { stdout: branchRefsRaw }] = await Promise.all([
+              // Sort order: command line order
               exec.getExecOutput('git', ['log', '-1', '--pretty=%s', `origin/${defaultBranch}`]),
+              // Sort order: command line order
               exec.getExecOutput('git', [
                 'for-each-ref',
                 '--format=%(refname:short) %(committerdate:unix)',
@@ -105,6 +111,7 @@ jobs:
             const matrix = await Promise.all(
               branchRefs.map(async ({ branch, lastUpdateSeconds }) => {
                 const compareRef = `origin/${defaultBranch}...origin/${branch}`;
+                // Sort order: command line order
                 const { stdout: countsRaw } = await exec.getExecOutput('git', ['rev-list', '--left-right', '--count', compareRef]);
                 const [behind, ahead] = countsRaw.trim().split(/\s+/);
 
@@ -125,6 +132,7 @@ jobs:
       commitmsg: "${{steps.set-matrix.outputs.commitmsg}}"
 
   check-branch:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [build-matrix]
     if: needs.build-matrix.outputs.haschanges == 'true'
     runs-on: *maintenance-runner
