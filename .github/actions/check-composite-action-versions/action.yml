@@ -136,6 +136,7 @@ runs:
           const isYaml = n => n.endsWith('.yml') || n.endsWith('.yaml');
           const isActionFile = n => n === 'action.yml' || n === 'action.yaml';
 
+          // Sort order: workflows first, then actions
           const files = [
             ...findFiles(path.join(githubDir, 'workflows'), isYaml),
             ...findFiles(path.join(githubDir, 'actions'), isActionFile),
@@ -187,6 +188,7 @@ runs:
           const rows = outdated.map(({ action, current, latest }) =>
             `| \`${action}\` | \`${current}\` | \`${latest}\` |`
           );
+          // Sort order: output line order
           const body = [
             'The following GitHub Actions have outdated version pins in `.github/workflows/` or `.github/actions/`:',
             '',
@@ -206,18 +208,21 @@ runs:
             repo: context.repo.repo,
             title: issueTitle,
             body,
-            labels: ['AI-Work', 'github-actions', 'dependencies', 'Security'],
+            // Sort order: alphabetical, ascending, case-insensitive
+            labels: ['AI-Work', 'dependencies', 'github-actions', 'Security'],
           });
           core.info(`✅ Created issue #${issue.number}`);
           core.notice(`New issue: ${issue.html_url}`);
 
           const workspacePrefix = process.env.GITHUB_WORKSPACE + '/';
           const planSteps = outdated.map(({ action, current, latest, files: refFiles }) =>
+            // Sort order: output line order
             [
               `- \`${action}\`: \`${current}\` -> \`${latest}\``,
               ...refFiles.map(f => `  - \`${f.replace(workspacePrefix, '')}\``),
             ].join('\n')
           );
+          // Sort order: output line order
           const planBody = [
             '## Implementation plan',
             '',
