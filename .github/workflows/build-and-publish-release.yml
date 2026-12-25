@@ -4,9 +4,10 @@ name: "Build: Release"
 
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - "release/*"
       - "hotfix/*"
+      - "release/*"
 
 # Don't cancel anything in progress
 concurrency:
@@ -118,6 +119,7 @@ jobs:
 
   build-release:
 
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [define-build-version]
 
     # Only this publishing job is given write scopes, including the attestation scopes; the workflow level is read-only.
