@@ -1,0 +1,170 @@
+--- # Lint the bash and sh run: bodies of the given composite actions with ShellCheck
+# Maintain in repo: funfair-server-template
+name: "Lint: ShellCheck composite action scripts"
+description: >-
+  Extracts the bash and sh run: bodies of the given composite actions through the shared extract-embedded-scripts
+  action, installs the pinned ShellCheck (shellcheck-py) through the shared lint-shellcheck-install action and lints
+  each body through the shared run-shellcheck-wrapper action, under the global run-shellcheck script's memory and time
+  caps, with the arguments actionlint uses for workflow run: scripts. Each finding is reported against its action.yml
+  line, and listed in the findings output. When there is no body it installs nothing else and passes. Needs Node and npm
+  from an earlier npm-install step, and Python from an earlier python-install step (or a runner that has them)
+
+inputs:
+  files:
+    description: >-
+      Path of a file that holds the composite action files to lint, each followed by a NUL, as select-files writes it
+    required: true
+
+outputs:
+  findings:
+    description: >-
+      JSON array of the error annotations the action made, each with the file, line, column (null when the annotation has
+      none), title and message it was given, in the order made; an empty array when there was nothing to lint
+    value: "${{steps.lint.outputs.findings || '[]'}}"
+
+runs:
+  using: composite
+  # Sort order: execution order
+  steps:
+    - name: "Extract the shell bodies"
+      id: extract
+      uses: ./.github/actions/extract-embedded-scripts
+      with:
+        files: "${{inputs.files}}"
+        kind: "shell"
+        folder: "lint-shellcheck-actions"
+
+    # The shared action holds the only pin of shellcheck-py. It installs into the folder that holds the extracted
+    # bodies, so the remove step below deletes everything this action writes.
+    - name: "Install ShellCheck"
+      id: install
+      if: steps.extract.outputs.count != '0'
+      uses: ./.github/actions/lint-shellcheck-install
+      with:
+        folder: "lint-shellcheck-actions"
+
+    - name: "Write run-shellcheck"
+      id: run-shellcheck
+      if: steps.extract.outputs.count != '0'
+      uses: ./.github/actions/run-shellcheck-wrapper
+      with:
+        directory: "${{steps.install.outputs.directory}}/bin"
+        shellcheck: "${{steps.install.outputs.shellcheck}}"
+
+    # The arguments and setup line are the ones actionlint 1.7.12 (lint-actionlint's pin) gives ShellCheck for a
+    # workflow run: script, so a composite action's script is judged as a workflow's is. Its exclusions are for a sourced
+    # file that only exists in CI (SC1091), variables that come from the step's env: (SC2153, SC2154) and the constants
+    # left when ${{ }} is replaced (SC2043, SC2050, SC2157, SC2194). actionlint replaces ${{ }} with underscores first;
+    # that is not needed here, because check-no-expressions-in-scripts forbids expressions in these bodies. The options
+    # use the --option=value form, because the wrapper reads only arguments starting with - as options. json1 counts a
+    # tab as one column, as an annotation does. The setup line goes on the first padding line, so no line number moves.
+    # Every level is an error, as lint-shellcheck passes no --severity. Each body has its own wrapper process, one at a
+    # time, so the memory cap applies to one ShellCheck at once.
+    - name: "Run ShellCheck"
+      id: lint
+      if: steps.extract.outputs.count != '0'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        MANIFEST: "${{steps.extract.outputs.manifest}}"
+        RUN_SHELLCHECK: "${{steps.run-shellcheck.outputs.path}}"
+      with:
+        script: |
+          const fs = require('node:fs');
+
+          // Sort order: numeric by SC code, ascending
+          const excluded = ['SC1091', 'SC2043', 'SC2050', 'SC2153', 'SC2154', 'SC2157', 'SC2194'];
+          // Sort order: alphabetical by shell, ascending, case-insensitive
+          const setupLines = new Map([
+            ['bash', 'set -eo pipefail'],
+            ['sh', 'set -e'],
+          ]);
+
+          const addSetupLine = entry => {
+            const body = fs.readFileSync(entry.path, 'utf8');
+            const setup = setupLines.get(entry.shell);
+            const onPadding = body.startsWith('\n');
+            fs.writeFileSync(entry.path, onPadding ? `${setup}${body}` : `${setup}\n${body}`);
+            return onPadding ? 0 : 1;
+          };
+
+          const parseComments = stdout => {
+            try {
+              const parsed = JSON.parse(stdout);
+              return Array.isArray(parsed?.comments) ? parsed.comments : undefined;
+            } catch {
+              return undefined;
+            }
+          };
+
+          // Each annotation goes into the findings output from the same values, so the output cannot differ from it.
+          const annotations = [];
+          const annotate = (message, { file, line, column = null, title }) => {
+            annotations.push({ file, line, column, title, message });
+            const properties = { file, startLine: line, title };
+            core.error(message, column === null ? properties : { ...properties, startColumn: column });
+          };
+
+          // The location is in the message as well, because a step shows only its first few annotations and the log line
+          // of an annotation carries only its message. Only the start is given: an annotation drops its columns when it
+          // spans more than one line.
+          const report = (entry, offset, comment) => {
+            const line = comment.line - offset;
+            const finding = `SC${comment.code} (${comment.level}): ${comment.message}`;
+            if (entry.exact) {
+              const column = comment.column + entry.indent;
+              annotate(`${entry.file}:${line}:${column}: ${entry.step}: ${finding}`, { file: entry.file, line, column, title: entry.step });
+              return;
+            }
+
+            const scriptLine = line - entry.startLine + 1;
+            annotate(`${entry.file}:${entry.startLine}: ${entry.step}: ${finding} (line ${scriptLine} of the script; ${entry.note})`, {
+              file: entry.file,
+              line: entry.startLine,
+              title: entry.step,
+            });
+          };
+
+          const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST, 'utf8'));
+          let unchecked = 0;
+          // The output is set on every path, a throw included, so it lists every annotation made before the step fails.
+          try {
+            for (const entry of manifest) {
+              const offset = addSetupLine(entry);
+              // Sort order: command line order
+              const args = ['--norc', '--format=json1', '-x', `--shell=${entry.shell}`, `--exclude=${excluded.join(',')}`, '--', entry.path];
+              const { exitCode, stdout, stderr } = await exec.getExecOutput(process.env.RUN_SHELLCHECK, args, { ignoreReturnCode: true, silent: true });
+              const comments = parseComments(stdout);
+
+              // The wrapper exits 1 for ShellCheck's own failures (an unreadable file or a bad option) as well as for
+              // findings, so exit 1 counts as findings only when ShellCheck wrote some.
+              const checked = comments !== undefined && (exitCode === 0 || (exitCode === 1 && comments.length > 0));
+              if (!checked) {
+                const reason = stderr.trim() || 'no output';
+                annotate(`${entry.file}:${entry.startLine}: ${entry.step}: ShellCheck did not check this script (exit ${exitCode}): ${reason}`, {
+                  file: entry.file,
+                  line: entry.startLine,
+                  title: entry.step,
+                });
+                unchecked++;
+                continue;
+              }
+
+              comments.forEach(comment => report(entry, offset, comment));
+            }
+          } finally {
+            core.setOutput('findings', JSON.stringify(annotations));
+          }
+
+          // Each comment, and each script ShellCheck could not check, makes exactly one annotation.
+          if (annotations.length > 0) {
+            const findings = annotations.length - unchecked;
+            core.setFailed(`❌ ShellCheck reported ${findings} problem(s), and could not check ${unchecked} of the ${manifest.length} script(s)`);
+            return;
+          }
+
+          core.info(`✅ ShellCheck found no problems in ${manifest.length} script(s)`);
+
+    - name: "Remove ShellCheck and the extracted scripts"
+      if: always()
+      shell: bash
+      run: rm -rf "$RUNNER_TEMP/lint-shellcheck-actions"
