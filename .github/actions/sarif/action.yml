@@ -32,6 +32,7 @@ runs:
 
           const resultsDir = path.join(process.env.GITHUB_WORKSPACE, 'results');
 
+          // Sort order: command line order
           execFileSync('ls', ['-la'], { cwd: resultsDir, stdio: 'inherit' });
 
           // Test project results are not uploaded to code scanning.
