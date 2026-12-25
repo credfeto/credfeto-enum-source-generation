@@ -133,7 +133,11 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: "Checkout Source"
-        if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/')
+        if: |-
+          !(
+            github.event.pull_request.user.login == 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          )
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           clean: true
@@ -142,13 +146,19 @@ jobs:
 
       - name: "Check repo visibility"
         id: visibility
-        if: github.actor != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/')
+        if: |-
+          !(
+            github.event.pull_request.user.login == 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          )
         uses: ./.github/actions/check-repo-visibility
 
       - name: "Diff Changes"
         if: |-
-          github.actor != 'dependabot[bot]' &&
-          !startsWith(github.head_ref, 'dependabot/') &&
+          !(
+            github.event.pull_request.user.login == 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          ) &&
           steps.visibility.outputs.is-template != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -175,8 +185,10 @@ jobs:
 
       - name: "Report unchanged"
         if: |-
-          github.actor != 'dependabot[bot]' &&
-          !startsWith(github.head_ref, 'dependabot/') &&
+          !(
+            github.event.pull_request.user.login == 'dependabot[bot]' &&
+            github.event.pull_request.head.repo.full_name == github.repository
+          ) &&
           steps.visibility.outputs.is-template != 'true' &&
           env.CHANGES == '0'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -188,8 +200,10 @@ jobs:
   change-log-entry-is-in-unreleased:
     if: |-
       github.event.pull_request.draft == false &&
-      github.actor != 'dependabot[bot]' &&
-      !startsWith(github.head_ref, 'dependabot/')
+      !(
+        github.event.pull_request.user.login == 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -971,7 +985,10 @@ jobs:
   lint-code-actionlint:
     if: &lint-code-if |-
       github.event.pull_request.draft == false &&
-      ( !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'hotfix/') )
+      !(
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        ( startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/') )
+      )
     runs-on: *check-runner
     # Sort order: execution order
     steps:
