@@ -87,6 +87,7 @@ runs:
             // Best-effort cleanup of a certificate an older version left in the user npmrc; it never fails the build
             // Sort order: alphabetical, ascending, case-insensitive
             for (const key of ['ca', 'cafile']) {
+              // Sort order: command line order
               const exitCode = await exec.exec('npm', ['config', 'delete', key, '--location=user'], { ignoreReturnCode: true });
               if (exitCode !== 0) {
                 core.warning(`⚠️ npm config delete ${key} --location=user exited with code ${exitCode}`);
