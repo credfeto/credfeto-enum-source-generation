@@ -2,9 +2,9 @@
 # Maintain in repo: funfair-server-template
 name: "Lint: ESLint"
 description: >-
-  Installs pinned ESLint, @typescript-eslint/parser and jiti from npm and lints the given JavaScript and TypeScript files
-  that the repository's ESLint flat config covers. Needs Node and npm from an earlier npm-install step (or a runner that
-  has them), and uses the npm configuration that step sets
+  Installs the pinned ESLint, @typescript-eslint/parser, TypeScript and jiti through the shared lint-eslint-install
+  action and lints the given JavaScript and TypeScript files that the repository's ESLint flat config covers. Needs Node
+  and npm from an earlier npm-install step (or a runner that has them), and uses the npm configuration that step sets
 
 inputs:
   files:
@@ -12,30 +12,6 @@ inputs:
       Path of a file that holds the JavaScript and TypeScript files to lint, each followed by a NUL, as select-files
       writes it
     required: true
-  # ESLint must stay inside @typescript-eslint/parser's ESLint peer range, which the newest ESLint release can be outside.
-  # version-source: npm-peer:eslint:fits:parser-version
-  version:
-    description: "ESLint version to install from npm"
-    required: false
-    default: "10.17.0"
-  # version-source: npm:@typescript-eslint/parser
-  parser-version:
-    description: "@typescript-eslint/parser version to install from npm, for an ESLint flat config that requires it"
-    required: false
-    default: "8.77.0"
-  # TypeScript must stay inside @typescript-eslint/parser's TypeScript peer range, which the newest TypeScript release can
-  # be outside.
-  # version-source: npm-peer:typescript:fits:parser-version
-  typescript-version:
-    description: "TypeScript version to install from npm, as the @typescript-eslint/parser peer dependency"
-    required: false
-    default: "6.0.3"
-  # ESLint needs jiti 2.2 or later to load a TypeScript flat config, and declares it only as an optional peer dependency.
-  # version-source: npm:jiti
-  jiti-version:
-    description: "jiti version to install from npm, for an ESLint flat config written in TypeScript"
-    required: false
-    default: "2.7.0"
 
 runs:
   using: composite
@@ -92,18 +68,16 @@ runs:
           core.setOutput('npm-projects', projects.filter(project =>
             hasFlatConfig(project) && isFile(path.join(project, 'package-lock.json'))).join('\n'));
 
-    # npm's registry, retries and certificate come from the job-wide configuration the npm-install action sets. The tool
-    # install does not prefer npm's offline cache: it has no lock file, so an out-of-date cached package list makes it fail
-    # on a newer version.
     # A flat config imports its plugins and shared configs from its own project's node_modules, and ESLint uses the
     # config nearest each file, so files under src use src's config even when the root has one. Every project (the root
-    # and src) with both a flat config and a committed lock file is therefore installed first, from that lock file. A
-    # lock file must only resolve from registry.npmjs.org (developer machines enforce this through
-    # credfeto/credfeto-global-pre-commit#402), and npm redirects those URLs to the configured registry by default.
-    - name: "Install ESLint"
+    # and src) with both a flat config and a committed lock file is therefore installed first, from that lock file, with
+    # the npm configuration the npm-install action sets. A lock file must only resolve from registry.npmjs.org (developer
+    # machines enforce this through credfeto/credfeto-global-pre-commit#402), and npm redirects those URLs to the
+    # configured registry by default.
+    - name: "Install project dependencies"
       if: steps.files.outputs.count != '0'
       shell: bash
-      run: | # zizmor: ignore[adhoc-packages] only action.yml is distributed, so no lockfile ships; the version input pins it
+      run: |
         mapfile -t projects <<< "$NPM_PROJECTS"
         for project in "${projects[@]}"; do
           if [ -n "$project" ]; then
@@ -113,16 +87,15 @@ runs:
             ) || exit 1
           fi
         done
-        npm install --prefix "$RUNNER_TEMP/lint-eslint/npm" --ignore-scripts --no-audit --no-fund --no-save \
-          "eslint@$VERSION" "@typescript-eslint/parser@$PARSER_VERSION" "typescript@$TYPESCRIPT_VERSION" \
-          "jiti@$JITI_VERSION"
-        echo "ℹ️ Installed ESLint $("$RUNNER_TEMP/lint-eslint/npm/node_modules/.bin/eslint" --version)"
       env:
-        VERSION: "${{inputs.version}}"
-        PARSER_VERSION: "${{inputs.parser-version}}"
-        TYPESCRIPT_VERSION: "${{inputs.typescript-version}}"
-        JITI_VERSION: "${{inputs.jiti-version}}"
         NPM_PROJECTS: "${{steps.files.outputs.npm-projects}}"
+
+    - name: "Install ESLint"
+      id: eslint
+      if: steps.files.outputs.count != '0'
+      uses: ./.github/actions/lint-eslint-install
+      with:
+        folder: "lint-eslint"
 
     # NODE_PATH lets a CommonJS config require @typescript-eslint/parser from the temporary install when the repository
     # does not provide it; packages in the repository's own node_modules are found first.
@@ -132,9 +105,10 @@ runs:
       shell: bash
       run: |
         sed -z 's#^-#./-#' "$RUNNER_TEMP/lint-eslint/files" \
-          | xargs -0 -r -- "$RUNNER_TEMP/lint-eslint/npm/node_modules/.bin/eslint"
+          | xargs -0 -r -- "$ESLINT"
       env:
-        NODE_PATH: "${{runner.temp}}/lint-eslint/npm/node_modules"
+        ESLINT: "${{steps.eslint.outputs.eslint}}"
+        NODE_PATH: "${{steps.eslint.outputs.node-modules}}"
 
     - name: "Remove ESLint"
       if: always()
