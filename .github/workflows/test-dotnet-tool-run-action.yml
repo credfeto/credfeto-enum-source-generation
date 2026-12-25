@@ -4,8 +4,9 @@
 name: "Repo: Test dotnet-tool and dotnet-tool-run actions"
 on:
   pull_request:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
     # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/actions/dotnet-tool-run/**"
@@ -68,6 +69,7 @@ jobs:
         uses: ./.github/actions/check-repo-visibility
 
   test-dotnet-tool-run-action:
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [repo-info]
     if: needs.repo-info.outputs.is_template == 'true'
     runs-on: *check-runner
@@ -114,8 +116,9 @@ jobs:
               'echo \'---\' >> "$RUNNER_TEMP/dotnet-calls.txt"',
               '',
             ].join('\n');
-            fs.writeFileSync(path.join(stubDir, 'dotnet'), stub, { mode: 0o755 });
-            fs.chmodSync(path.join(stubDir, 'dotnet'), 0o755);
+            const stubPath = path.join(stubDir, 'dotnet');
+            fs.writeFileSync(stubPath, stub);
+            fs.chmodSync(stubPath, 0o755);
             fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'dotnet-calls.txt'), '');
             core.addPath(stubDir);
 
@@ -251,10 +254,12 @@ jobs:
               failed = true;
             }
 
+            // Sort order: command line order
             const install = (name, ...version) => [
               'tool', 'install', '--local', name, ...version,
               '--create-manifest-if-needed', '--ignore-failed-sources', '--verbosity', 'diag',
             ];
+            // Sort order: command line order
             const run = (...args) => ['tool', 'run', '--allow-roll-forward', 'changelog', ...args];
 
             // Sort order: the order the steps under test call dotnet in
