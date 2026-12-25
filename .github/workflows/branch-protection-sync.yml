@@ -3,6 +3,7 @@
 name: "Repo: Sync branch protection"
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
       - "main"
     # Sort order: workflows first, then actions alphabetical, ascending, case-insensitive
@@ -10,6 +11,7 @@ on:
       - ".github/workflows/**"
       - ".github/actions/branch-protection-sync/**"
       - ".github/actions/check-required-tags/**"
+  # Sort order: alphabetical, ascending, case-insensitive
   schedule:
     - cron: "17 4 * * *"
 
