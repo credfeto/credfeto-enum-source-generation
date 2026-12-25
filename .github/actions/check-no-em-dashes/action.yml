@@ -30,6 +30,7 @@ runs:
             'ai/global/',
           ];
 
+          // Sort order: command line order
           const files = execFileSync('git', ['ls-files', '-z', '--cached'], {
             encoding: 'utf8',
             maxBuffer: 256 * 1024 * 1024,
