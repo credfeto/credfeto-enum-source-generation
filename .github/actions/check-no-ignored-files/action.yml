@@ -26,12 +26,14 @@ runs:
             .split(/[,\r\n]+/)
             .map((file) => file.trim())
             .filter(Boolean);
-          const excludedFiles = ['server.pfx', '.gitignore', ...extraExcludedFiles];
+          // Sort order: the built-in names alphabetical, ascending, case-insensitive, then the extra excluded files
+          const excludedFiles = ['.gitignore', 'server.pfx', ...extraExcludedFiles];
 
           const isExcludedFile = (file) => excludedFiles.includes(path.basename(file));
 
           // git ls-files -i correctly honours negation patterns in nested .gitignore files,
           // unlike `git check-ignore --no-index` which ignores them.
+          // Sort order: command line order
           const ignoredFiles = execFileSync('git', ['ls-files', '-z', '--cached', '-i', '--exclude-standard'], {
             encoding: 'utf8',
             maxBuffer: 256 * 1024 * 1024,
