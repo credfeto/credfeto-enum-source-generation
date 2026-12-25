@@ -76,6 +76,7 @@ runs:
 
           if (process.env.SINGLE_ARGUMENT !== 'true' && isOneLineWithSeveralArguments()) {
             // The value itself is not echoed: it may hold a secret or text that could issue workflow commands.
+            // Sort order: the order the message lines are shown in
             core.setFailed([
               '❌ The tool-arguments input is a single line with several space-separated arguments,'
                 + ' which would reach the tool as one argument. Put each argument on its own line, for example:',
@@ -97,6 +98,7 @@ runs:
           const deadline = Date.now() + timeoutMinutes * 60 * 1000;
           const run = () => {
             try {
+              // Sort order: command line order
               execFileSync('timeout', [
                 '--kill-after=30s', `${timeoutMinutes}m`,
                 'dotnet', 'tool', 'run', '--allow-roll-forward', toolName, ...toolArgs,
