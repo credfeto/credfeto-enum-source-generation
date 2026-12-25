@@ -4,8 +4,10 @@ name: "Repo: Update Labels"
 
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
+    # Sort order: alphabetical, ascending, case-insensitive
     paths:
       - ".github/labels.yml"
       - ".github/workflows/update-labels.yml"
