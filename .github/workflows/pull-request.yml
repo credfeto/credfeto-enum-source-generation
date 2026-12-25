@@ -3,12 +3,13 @@
 name: "PR: Create"
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches-ignore:
-      - master
-      - main
-      - develop
-      - "release/**"
+      - "develop"
       - "hotfix/**"
+      - "main"
+      - "master"
+      - "release/**"
 
 permissions:
   contents: read
@@ -82,6 +83,7 @@ jobs:
 
             let title;
             try {
+              // Sort order: command line order
               title = execFileSync('git', ['log', '-1', '--pretty=%s'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\n+$/, '');
             } catch {
               core.setFailed('❌ Failed to read the last commit title');
@@ -116,6 +118,7 @@ jobs:
 
             await core.summary
               .addHeading('Status')
+              // Sort order: header row first, then the rows in display order; each row is the property, then its value
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
                 ['Repo', process.env.GITHUB_REPOSITORY],
@@ -159,6 +162,7 @@ jobs:
 
             await core.summary
               .addHeading('New PR Details')
+              // Sort order: header row first, then the rows in display order; each row is the property, then its value
               .addTable([
                 [{data: 'Property', header: true}, {data: 'Value', header: true}],
                 ['URL', process.env.PR_URL],
