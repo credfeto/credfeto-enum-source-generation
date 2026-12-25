@@ -4,16 +4,19 @@ name: "Build: Pre-Release"
 
 on:
   push:
+    # Sort order: alphabetical, ascending, case-insensitive
     branches-ignore:
-      - "release/*"
       - "hotfix/*"
+      - "release/*"
   # In-repo pull requests already build on push (apart from release/* and hotfix/* branches, which
   # build only on ready_for_review), so opened/reopened/synchronize only build pull requests from
   # forks; ready_for_review still builds every pull request.
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    # Sort order: alphabetical, ascending, case-insensitive
+    types: [opened, ready_for_review, reopened, synchronize]
+    # Sort order: alphabetical, ascending, case-insensitive
     branches:
-      - main
+      - "main"
 
 # Don't cancel anything in progress.
 # An in-repo pull request run that does not build gets its own group, so it never replaces a
@@ -202,6 +205,7 @@ jobs:
       || 'build-pre-release (built by push)')
       || 'build-pre-release'}}
 
+    # Sort order: alphabetical, ascending, case-insensitive
     needs: [define-build-version]
 
     # define-build-version runs for every event, so it is never skipped. A failed or cancelled
