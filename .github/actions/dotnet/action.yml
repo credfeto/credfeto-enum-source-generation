@@ -135,6 +135,7 @@ runs:
 
           const restore = () => {
             try {
+              // Sort order: command line order
               execFileSync('dotnet', [
                 'restore',
                 '--warnaserror',
@@ -208,6 +209,7 @@ runs:
           fs.rmSync(resultsDir, { recursive: true, force: true });
 
           try {
+            // Sort order: command line order
             execFileSync('dotnet', [
               'test',
               '--configuration', 'Release',
