@@ -34,10 +34,11 @@ runs:
           ];
           // A composite action may also use its repo-visibility input, which check-repo-visibility-valid checks and the
           // build action sets from check-repo-visibility.
+          // Sort order: the step output conditions first, then the repo-visibility input condition
           const actionPublicConditions = [...stepPublicConditions, /^inputs\.repo-visibility\s*==\s*'public'$/];
           // The binary may carry a path and closing quote, and global options (each with an optional separate value) may
           // come before the subcommand. Signing and attesting, for images and blobs alike, share the same signing options.
-          const signCommand = /(^|[\s;&|('"`\/])cosign["'`]?(\s+-\S*(\s+[^\s-]\S*)?)*\s+(sign|attest)(-blob)?(?![\w-])/;
+          const signCommand = /(^|[\s;&|('"`/])cosign["'`]?(\s+-\S*(\s+[^\s-]\S*)?)*\s+(sign|attest)(-blob)?(?![\w-])/;
           // Each --key with its value after = or a space: one shell word, whose quoted parts may hold spaces. The last
           // group holds whatever follows the word when it does not end at a space, such as an unclosed quote.
           const signingKeyOptions = /(^|\s)--key(=|\s+|$)((?:"[^"]*"|'[^']*'|[^\s"'])*)(\S?)/g;
@@ -304,6 +305,7 @@ runs:
               const line = lines[index];
               const atStepKey = index === start || indentOf(line) === keyIndent;
               if (isContent(line) && atStepKey && ifKey.test(line)) {
+                // Sort order: file line order
                 const valueLines = [line.replace(ifKey, '')];
                 for (let next = index + 1; next < end && (!isContent(lines[next]) || indentOf(lines[next]) > keyIndent); next++) {
                   valueLines.push(lines[next]);
@@ -533,6 +535,7 @@ runs:
                 return [];
               }
 
+              // Sort order: file line order
               const entries = [header[2]];
               for (let next = index + 1; next < lines.length && (!isContent(lines[next]) || indentOf(lines[next]) > header[1].length); next++) {
                 entries.push(lines[next]);
@@ -634,6 +637,7 @@ runs:
               }
 
               // The key line holds part of the value unless it carries only a > header, a comment or nothing.
+              // Sort order: file line order
               const valueLines = /^([>#]|$)/.test(key[2].trim()) ? [] : [line];
               for (let next = keyIndex + 1; next < lines.length && (lines[next].trim() === '' || indentOf(lines[next]) > key[1].length); next++) {
                 if (lines[next].trim() !== '') {
@@ -753,6 +757,7 @@ runs:
           for (const { file, isAction } of listFiles()) {
             const lines = fs.readFileSync(file, 'utf8').split('\n');
             const commands = shellCommands(lines);
+            // Sort order: alphabetical by finding function name, ascending, case-insensitive
             const findings = [
               ...attestFindings(lines, isAction),
               ...commandFindings(lines, isAction, commands, provenanceEnvScopes(lines)),
