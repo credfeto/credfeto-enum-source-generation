@@ -2,8 +2,10 @@
 # Maintain in repo: funfair-server-template
 name: "Lint: ansible-lint"
 description: >-
-  Installs a pinned ansible-lint from PyPI into a virtual environment and lints the whole repository except .github
-  with the repository's configuration. Needs Python from an earlier python-install step (or a runner that has it)
+  Installs a pinned ansible-lint and a pinned ansible (the community package, bundling collections such as
+  community.general) from PyPI into a virtual environment, so it never calls Ansible Galaxy, and lints the whole
+  repository except .github with the repository's configuration. Needs Python from an earlier python-install step (or
+  a runner that has it)
 
 inputs:
   # version-source: pypi:ansible-lint
@@ -11,6 +13,11 @@ inputs:
     description: "ansible-lint version to install from PyPI"
     required: false
     default: "26.11.1"
+  # version-source: pypi:ansible
+  ansible-version:
+    description: "ansible (community package, bundling collections such as community.general) version to install from PyPI"
+    required: false
+    default: "15.1.0"
 
 runs:
   using: composite
@@ -20,9 +27,10 @@ runs:
       shell: bash
       run: |
         python -m venv "$RUNNER_TEMP/lint-ansible-lint/venv"
-        "$RUNNER_TEMP/lint-ansible-lint/venv/bin/pip" install --quiet --disable-pip-version-check "ansible-lint==$VERSION"
+        "$RUNNER_TEMP/lint-ansible-lint/venv/bin/pip" install --quiet --disable-pip-version-check "ansible-lint==$VERSION" "ansible==$ANSIBLE_VERSION"
         "$RUNNER_TEMP/lint-ansible-lint/venv/bin/ansible-lint" --version
       env:
+        ANSIBLE_VERSION: "${{inputs.ansible-version}}"
         VERSION: "${{inputs.version}}"
 
     # As the global pre-commit hook does (ansible-lint -v --force-color --exclude .github, with pass_filenames: false
