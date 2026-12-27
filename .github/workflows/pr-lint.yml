@@ -115,9 +115,48 @@ jobs:
               ])
               .write();
   # @@required: merge
+  pr-state:
+    # The event payload's draft flag can be stale when ready_for_review races another event on the same pull
+    # request, and the run that survives the concurrency cancel may be the stale one. The draft-gated jobs read
+    # the live state from here instead, so a ready pull request always runs them whichever run survives.
+    runs-on: *check-runner
+    outputs:
+      is_draft: "${{steps.live-state.outputs.is-draft}}"
+    # Sort order: execution order
+    steps:
+      - name: "Initialise Workspace"
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
+
+      - name: "Set Active Environment"
+        shell: bash
+        run: |
+          {
+            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
+            echo "ACTIVE_HOSTNAME=$HOSTNAME"
+            echo "ACTIVE_USER=$USER"
+          } >> "$GITHUB_ENV"
+
+      - name: "Read live draft state"
+        id: live-state
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { data: pullRequest } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            core.info(`Live draft state: ${pullRequest.draft}`);
+            core.setOutput('is-draft', String(pullRequest.draft));
+
+  # @@required: merge
   include-changelog-entry:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: |-
-      github.event.pull_request.draft == false &&
+      needs.pr-state.outputs.is_draft == 'false' &&
       !contains(github.event.pull_request.labels.*.name, 'Changelog Not Required')
     runs-on: *check-runner
     # Sort order: execution order
@@ -204,8 +243,10 @@ jobs:
 
   # @@required: merge
   change-log-entry-is-in-unreleased:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: |-
-      github.event.pull_request.draft == false &&
+      needs.pr-state.outputs.is_draft == 'false' &&
       !(
         github.event.pull_request.user.login == 'dependabot[bot]' &&
         github.event.pull_request.head.repo.full_name == github.repository
@@ -272,7 +313,9 @@ jobs:
 
   # @@required: merge
   changelog-template-unreleased-is-empty:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -354,7 +397,9 @@ jobs:
 
   # @@required: merge
   changelog-has-no-placeholders:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -437,7 +482,9 @@ jobs:
 
   # @@required: merge
   lint-code-trufflehog:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -473,7 +520,9 @@ jobs:
 
   # @@required: merge
   has-no-merge-conflicts:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -503,7 +552,9 @@ jobs:
 
   # @@required: merge
   has-no-file-or-folder-case-sensitivity-issues:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -533,7 +584,9 @@ jobs:
 
   # @@required: merge
   no-ignored-files:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -565,7 +618,9 @@ jobs:
 
   # @@required: merge
   no-prohibited-files:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -595,7 +650,9 @@ jobs:
 
   no-em-dashes:
     # Check that no tracked file in the whole repository contains an em dash or an en dash
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -626,7 +683,9 @@ jobs:
   # @@required: merge
   no-expressions-in-scripts:
     # Check that no workflow expression is used inside a run: or script: body
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -657,7 +716,9 @@ jobs:
   # @@required: merge
   checkout-sets-persist-credentials:
     # Check that every actions/checkout step states persist-credentials, so none keeps the token in the git config by default
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -689,7 +750,9 @@ jobs:
   required-tags-valid:
     # Check that every required tag on a job has the merge scope, because branch protection is synced from the tags only
     # after the merge; a job with no tag is valid
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -721,7 +784,9 @@ jobs:
   attestation-steps-guarded:
     # Check that every attest step and npm provenance publish runs only for public repositories, and that every cosign
     # signature uses a key and stays out of the public transparency log, so no private repository metadata is published
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -753,7 +818,9 @@ jobs:
   no-privileged-pull-request-trigger:
     # Check that no workflow uses the privileged pull request trigger, which GitHub's default Actions event
     # policy blocks on public repositories; the pattern's [_] keeps this file from matching itself.
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -833,7 +900,9 @@ jobs:
   # @@required: merge
   dependency-review:
     # Check that there are no dependencies with security problems in the PR
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -869,7 +938,9 @@ jobs:
   # @@required: merge
   no-merge-commits:
     # Check that there are no merge commits in the PR
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     permissions:
       contents: read
@@ -934,7 +1005,9 @@ jobs:
 
   # @@required: merge
   valid-changelog:
-    if: github.event.pull_request.draft == false
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
+    if: needs.pr-state.outputs.is_draft == 'false'
     runs-on: *check-runner
     # Sort order: execution order
     steps:
@@ -989,8 +1062,10 @@ jobs:
 
   # @@required: merge
   lint-code-actionlint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: &lint-code-if |-
-      github.event.pull_request.draft == false &&
+      needs.pr-state.outputs.is_draft == 'false' &&
       !(
         github.event.pull_request.head.repo.full_name == github.repository &&
         ( startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/') )
@@ -1047,6 +1122,8 @@ jobs:
 
   # @@required: merge
   lint-code-ansible-lint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1066,6 +1143,8 @@ jobs:
 
   # @@required: merge
   lint-code-cfn-lint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1105,6 +1184,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-compose-volumes:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1143,6 +1224,8 @@ jobs:
   # Mirrors the global pre-commit end-of-file-fixer hook, but only reports: the fixer runs on copies of the files.
   # @@required: merge
   lint-code-check-end-of-file:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1191,6 +1274,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-executables-have-shebangs:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1237,6 +1322,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-json:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1272,6 +1359,8 @@ jobs:
   # Mirrors the global pre-commit mixed-line-ending hook, but only reports: the fixer runs on copies of the files.
   # @@required: merge
   lint-code-check-mixed-line-ending:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1304,6 +1393,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-msbuild-path-separator:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1341,6 +1432,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-shebang-scripts-are-executable:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1374,6 +1467,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-toml:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1409,6 +1504,8 @@ jobs:
   # Mirrors the global pre-commit trailing-whitespace hook, but only reports: the fixer runs on copies of the files.
   # @@required: merge
   lint-code-check-trailing-whitespace:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1440,6 +1537,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-xml:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1475,6 +1574,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-yaml:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1513,6 +1614,8 @@ jobs:
 
   # @@required: merge
   lint-code-check-zone-files:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1547,6 +1650,8 @@ jobs:
 
   # @@required: merge
   lint-code-composite-action-lint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1577,6 +1682,8 @@ jobs:
 
   # @@required: merge
   lint-code-detect-private-key:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1619,6 +1726,8 @@ jobs:
 
   # @@required: merge
   lint-code-dotenv-linter:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1649,6 +1758,8 @@ jobs:
 
   # @@required: merge
   lint-code-eslint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1706,6 +1817,8 @@ jobs:
 
   # @@required: merge
   lint-code-flake8:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1741,6 +1854,8 @@ jobs:
 
   # @@required: merge
   lint-code-github-script:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1781,6 +1896,8 @@ jobs:
 
   # @@required: merge
   lint-code-hadolint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1811,6 +1928,8 @@ jobs:
 
   # @@required: merge
   lint-code-markdownlint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1873,6 +1992,8 @@ jobs:
 
   # @@required: merge
   lint-code-package-lock:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1901,6 +2022,8 @@ jobs:
 
   # @@required: merge
   lint-code-pylint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1927,6 +2050,8 @@ jobs:
 
   # @@required: merge
   lint-code-shellcheck:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -1993,6 +2118,8 @@ jobs:
 
   # @@required: merge
   lint-code-shellcheck-actions:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -2034,6 +2161,8 @@ jobs:
 
   # @@required: merge
   lint-code-sqlfluff:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -2063,6 +2192,8 @@ jobs:
 
   # @@required: merge
   lint-code-stylelint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -2095,6 +2226,8 @@ jobs:
 
   # @@required: merge
   lint-code-trivy:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -2133,6 +2266,8 @@ jobs:
 
   # @@required: merge
   lint-code-xmllint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
@@ -2159,6 +2294,8 @@ jobs:
 
   # @@required: merge
   lint-code-yamllint:
+    # Sort order: alphabetical, ascending, case-insensitive
+    needs: [pr-state]
     if: *lint-code-if
     runs-on: *check-runner
     # Sort order: execution order
