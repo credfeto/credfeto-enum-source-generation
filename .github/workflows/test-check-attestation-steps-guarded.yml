@@ -109,7 +109,8 @@ jobs:
             const attestSbom = 'actions/' + 'attest-sbom@v0';
             const attestProvenance = 'actions/' + 'attest-build-provenance@v0';
             const attestMixedCase = 'Actions/' + 'Attest@v0';
-            const cosign = 'cosign' + ' sign';
+            // Image signing names the classic signature format, so each fixture built on it fails only for its own reason.
+            const cosign = 'cosign' + ' sign --new-bundle-format=false';
             const cosignBinary = 'cosign';
             const npmPublish = 'npm' + ' publish';
             const npmBinary = 'npm';
@@ -183,9 +184,10 @@ jobs:
                   '            --key env://COSIGN_PRIVATE_KEY \\',
                   '            --use-signing-config=false \\',
                   '            --tlog-upload=false "$IMAGE"',
-                  '          cosign verify --insecure-ignore-tlog=true "$IMAGE"',
+                  `          ${cosignBinary} verify --new-bundle-format=false --insecure-ignore-tlog=true "$IMAGE"`,
                   `          ./${cosign} --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
-                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false \\`,
+                  '            --new-bundle-format=false --tlog-upload=false "$IMAGE"',
                   `          ${cosignBinary} attest --yes --key cosign.key --use-signing-config=false --tlog-upload=false --predicate sbom.json "$IMAGE"`,
                   `          ${cosignBinary} sign-blob --yes --key cosign.key --use-signing-config=false --tlog-upload=false --bundle out.bundle dist.zip`,
                   `          ${cosignBinary} attest-blob --key k.key --use-signing-config=false --tlog-upload=false --predicate p.json --bundle b.json f.zip`,
@@ -218,7 +220,7 @@ jobs:
                   '      - name: "Folded run without a signing or publish command"',
                   '        shell: bash',
                   '        run: >-',
-                  `          ${cosignBinary} verify --key cosign.pub`,
+                  `          ${cosignBinary} verify --key cosign.pub --new-bundle-format=false`,
                   '          --insecure-ignore-tlog=true "$IMAGE"',
                   '',
                   '      - name: "Verify from a github-script exec call"',
@@ -436,7 +438,7 @@ jobs:
                   '      - name: "Quoted path to the binary, keyless signature kept out of the log"',
                   '        shell: bash',
                   '        run: |',
-                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                  `          "$COSIGN_DIR/${cosignBinary}" sign --yes --use-signing-config=false --new-bundle-format=false --tlog-upload=false "$IMAGE"`,
                 ]),
               },
               'cosign-continued-subcommand': {
@@ -446,7 +448,7 @@ jobs:
                   '        run: |',
                   `          ${cosignBinary} \\`,
                   '            sign --yes --key env://COSIGN_PRIVATE_KEY \\',
-                  '            --tlog-upload=false "$IMAGE"',
+                  '            --new-bundle-format=false --tlog-upload=false "$IMAGE"',
                 ]),
               },
               'cosign-global-options': {
@@ -454,7 +456,8 @@ jobs:
                   '      - name: "Global options before the subcommand, signed with a key but logged"',
                   '        shell: bash',
                   '        run: |',
-                  `          ${cosignBinary} --verbose --timeout 5m sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false "$IMAGE"`,
+                  `          ${cosignBinary} --verbose --timeout 5m sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false \\`,
+                  '            --new-bundle-format=false "$IMAGE"',
                 ]),
               },
               'cosign-attest': {
@@ -640,6 +643,31 @@ jobs:
                   `              [${attestArgument}, '--yes', '--key', 'cosign.key', '--use-signing-config=false', '--tlog-upload=false', process.env.IMAGE],`,
                   '            );',
                   '            core.info(stdout);',
+                ]),
+              },
+              'cosign-sign-bundle-format': {
+                '.github/workflows/cosign-sign-bundle-format.yml': workflow([
+                  '      - name: "Signature that names no signature format"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE"`,
+                ]),
+              },
+              'cosign-verify-bundle-format': {
+                '.github/workflows/cosign-verify-bundle-format.yml': workflow([
+                  '      - name: "Verification that names no signature format"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} verify --key env://COSIGN_PUBLIC_KEY --insecure-ignore-tlog=true "$IMAGE"`,
+                ]),
+              },
+              'cosign-bundle-format-reenabled': {
+                '.github/workflows/cosign-bundle-format-reenabled.yml': workflow([
+                  '      - name: "Verification whose classic signature format is switched back off by a later bare flag"',
+                  '        shell: bash',
+                  '        run: |',
+                  `          ${cosignBinary} verify --key env://COSIGN_PUBLIC_KEY --new-bundle-format=false --insecure-ignore-tlog=true \\`,
+                  '            --new-bundle-format "$IMAGE"',
                 ]),
               },
               'npm-provenance-unguarded': {
@@ -1409,6 +1437,42 @@ jobs:
         continue-on-error: true
         uses: ./template/.github/actions/check-attestation-steps-guarded
 
+      - name: "Use fixture: cosign signature that names no signature format"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-sign-bundle-format"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign signature that names no signature format"
+        id: cosign-sign-bundle-format
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign verification that names no signature format"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-verify-bundle-format"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign verification that names no signature format"
+        id: cosign-verify-bundle-format
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
+      - name: "Use fixture: cosign classic signature format switched back off"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "cosign-bundle-format-reenabled"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: cosign classic signature format switched back off"
+        id: cosign-bundle-format-reenabled
+        continue-on-error: true
+        uses: ./template/.github/actions/check-attestation-steps-guarded
+
       - name: "Use fixture: unguarded npm provenance publish"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1742,6 +1806,9 @@ jobs:
           COSIGN_UNCLOSED_QUOTE_OUTCOME: "${{steps.cosign-unclosed-quote.outcome}}"
           COSIGN_GITHUB_SCRIPT_OUTCOME: "${{steps.cosign-github-script.outcome}}"
           COSIGN_GITHUB_SCRIPT_PATH_OUTCOME: "${{steps.cosign-github-script-path.outcome}}"
+          COSIGN_SIGN_BUNDLE_FORMAT_OUTCOME: "${{steps.cosign-sign-bundle-format.outcome}}"
+          COSIGN_VERIFY_BUNDLE_FORMAT_OUTCOME: "${{steps.cosign-verify-bundle-format.outcome}}"
+          COSIGN_BUNDLE_FORMAT_REENABLED_OUTCOME: "${{steps.cosign-bundle-format-reenabled.outcome}}"
           NPM_PROVENANCE_UNGUARDED_OUTCOME: "${{steps.npm-provenance-unguarded.outcome}}"
           NPM_CONTINUED_SUBCOMMAND_OUTCOME: "${{steps.npm-continued-subcommand.outcome}}"
           NPM_CONTINUED_OPTION_OUTCOME: "${{steps.npm-continued-option.outcome}}"
@@ -1826,6 +1893,12 @@ jobs:
               {
                 outcome: process.env.COSIGN_GITHUB_SCRIPT_PATH_OUTCOME,
                 message: 'Attestation from a github-script exec call with a path to the binary was not detected',
+              },
+              { outcome: process.env.COSIGN_SIGN_BUNDLE_FORMAT_OUTCOME, message: 'Signature that names no signature format was not detected' },
+              { outcome: process.env.COSIGN_VERIFY_BUNDLE_FORMAT_OUTCOME, message: 'Verification that names no signature format was not detected' },
+              {
+                outcome: process.env.COSIGN_BUNDLE_FORMAT_REENABLED_OUTCOME,
+                message: 'Classic signature format switched back off by a later bare flag was not detected',
               },
               { outcome: process.env.NPM_PROVENANCE_UNGUARDED_OUTCOME, message: 'Unguarded npm provenance publish was not detected' },
               { outcome: process.env.NPM_CONTINUED_SUBCOMMAND_OUTCOME, message: 'Provenance publish with its subcommand continued was not detected' },
