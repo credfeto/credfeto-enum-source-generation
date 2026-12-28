@@ -99,6 +99,13 @@ runs:
               effect: 'sends the signature to a timestamp authority',
             },
           ].map(entry => ({ ...entry, pattern: entry.pattern ?? optionPresent(entry.option) }));
+          // Image sign and verify must agree on where the signature lives: without --new-bundle-format=false on both, one
+          // can use the bundle format and the other the classic signature tag, and verify then finds no signature. As for
+          // the options above, cosign takes the last value given, so every occurrence must be the explicit =false.
+          const bundleFormatCommand = /(^|[\s;&|('"`/])cosign["'`]?(\s+-\S*(\s+[^\s-]\S*)?)*\s+(sign|verify)(?![\w-])/;
+          const bundleFormatOption = '--new-bundle-format';
+          const bundleFormatExplicitFalse = explicitFalse(bundleFormatOption);
+          const bundleFormatNotFalse = notFalse(bundleFormatOption);
           // The optional p takes in pnpm, and yarn publishes through its own npm subcommand, so both match as npm does.
           // Global options (each with an optional separate value), such as a workspace filter or recursive flag, may come
           // before the subcommand, as for cosign; a script name after run is not an option, so running a script is not a publish.
@@ -125,6 +132,10 @@ runs:
           const publicServiceMessage = ({ option, effect }) => `cosign signature ${effect}; remove ${option}.`;
           const reenablingMessage = ({ option }) =>
             `cosign signature sets ${option} to something other than false, and the last value given wins; keep only ${option}=false.`;
+          const missingBundleFormatMessage =
+            `cosign image signing or verification names no signature format, so verify can look where sign did not write; add ${bundleFormatOption}=false.`;
+          const reenabledBundleFormatMessage =
+            `cosign image signing or verification gives ${bundleFormatOption} a non-false value, and the last wins; keep only ${bundleFormatOption}=false.`;
           const unguardedProvenanceMessage = `npm provenance publish is not limited to public repositories; ${guardAdvice} its step's if:.`;
           const workflowInputGuardMessage =
             "Step is limited by a workflow input, which its caller sets; use steps.<id>.outputs.is-public == 'true' from check-repo-visibility.";
@@ -609,6 +620,16 @@ runs:
 
                   for (const forbidden of publicServiceOptions.filter(entry => entry.pattern.test(command))) {
                     findings.push({ line: lineIndex + 1, message: publicServiceMessage(forbidden) });
+                  }
+                }
+
+                if (bundleFormatCommand.test(command)) {
+                  if (!bundleFormatExplicitFalse.test(command)) {
+                    findings.push({ line: lineIndex + 1, message: missingBundleFormatMessage });
+                  }
+
+                  if (bundleFormatNotFalse.test(command)) {
+                    findings.push({ line: lineIndex + 1, message: reenabledBundleFormatMessage });
                   }
                 }
 
