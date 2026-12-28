@@ -148,7 +148,9 @@ runs:
     # key instead, while the registry logins are still active because cosign writes the signature next to the image.
     # --key (never keyless) and --tlog-upload=false keep the repository name, workflow and commit out of the public
     # Sigstore logs. cosign v3 rejects --tlog-upload=false while its default public signing config is in use, so
-    # --use-signing-config=false is needed too.
+    # --use-signing-config=false is needed too. --new-bundle-format=false makes cosign write the classic signature tag
+    # next to the image, which verify reads back with the same flag; the registry (AWS ECR) returns no signatures for the
+    # default bundle format that sign and verify otherwise disagree on.
     - name: "Docker: Install cosign"
       if: |-
         inputs.deploy == 'true' &&
@@ -162,7 +164,7 @@ runs:
         inputs.repo-visibility == 'private' &&
         inputs.docker-image-signing-key != ''
       shell: bash
-      run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE@$DIGEST"
+      run: cosign sign --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --new-bundle-format=false --tlog-upload=false "$IMAGE@$DIGEST"
       env:
         COSIGN_PRIVATE_KEY: "${{inputs.docker-image-signing-key}}"
         COSIGN_PASSWORD: "${{inputs.docker-image-signing-key-password}}"
@@ -171,30 +173,18 @@ runs:
 
     # Proves the signature just written reads back with the organisation's public key before any tag points at the
     # image. The signature was never sent to the transparency log, so the log check is skipped.
-    # Temporarily non-fatal: a failed verify only warns and the image is still tagged, until the sign/verify fix tracked
-    # in funfair-tech/funfair-server-template#1189 lands and makes this step fatal again.
+    # Fatal: a signature that does not read back stops the build before any tag moves.
     - name: "Docker: Verify image signature"
-      id: verify-signature
       if: |-
         inputs.deploy == 'true' &&
         inputs.repo-visibility == 'private' &&
         inputs.docker-image-signing-key != ''
-      continue-on-error: true
       shell: bash
-      run: cosign verify --key env://COSIGN_PUBLIC_KEY --insecure-ignore-tlog=true "$IMAGE@$DIGEST"
+      run: cosign verify --key env://COSIGN_PUBLIC_KEY --new-bundle-format=false --insecure-ignore-tlog=true "$IMAGE@$DIGEST"
       env:
         COSIGN_PUBLIC_KEY: "${{inputs.docker-image-signing-public-key}}"
         IMAGE: "${{inputs.docker-container-registry}}/${{inputs.app-owner}}/${{inputs.app-name}}"
         DIGEST: "${{steps.build-by-digest.outputs.digest}}"
-
-    - name: "Docker: Image signature unverified"
-      if: |-
-        inputs.deploy == 'true' &&
-        inputs.repo-visibility == 'private' &&
-        inputs.docker-image-signing-key != '' &&
-        steps.verify-signature.outcome == 'failure'
-      shell: bash
-      run: echo "::warning::⚠️ The image is being tagged unverified because cosign verify failed, tracked in funfair-tech/funfair-server-template#1189"
 
     - name: "Docker: Image signing skipped"
       if: |-
@@ -205,8 +195,7 @@ runs:
       run: echo "::warning::⚠️ The image was pushed unsigned because DOCKER_IMAGE_SIGNING_KEY is not set"
 
     # Points the tags at the digest already pushed and attested or signed, without rebuilding it. Runs only when every
-    # step above succeeded, so a tag never moves to an image that failed attestation or signing. The signature verify
-    # step is the one exception while it is temporarily non-fatal: its failure only warns.
+    # step above succeeded, so a tag never moves to an image that failed attestation or signing.
     - name: "Docker: Tag image"
       if: inputs.deploy == 'true'
       shell: bash
