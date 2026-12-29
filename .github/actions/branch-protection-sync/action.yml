@@ -12,7 +12,8 @@ runs:
   using: composite
   # Sort order: execution order
   steps:
-    # A bad tag would silently drop a required check, so this fails, and the sync is skipped, unless every tag is valid.
+    # A bad or missing tag would silently drop a required check, so this fails, and the sync is skipped, unless every
+    # tag is valid and every job in pr-lint.yml has one.
     - name: "Check @@required tags are valid"
       uses: ./.github/actions/check-required-tags
 
