@@ -145,6 +145,27 @@ jobs:
                   ...jobBody,
                 ],
                 '.github/workflows/not-a-workflow.md': [`# ${tag}: release`],
+                '.github/workflows/pr-lint.yml': [
+                  'on:',
+                  '  pull_request:',
+                  'jobs:',
+                  '  # A comment above a tag',
+                  `  # ${tag}: merge`,
+                  '  first:',
+                  '    # A comment inside a job',
+                  ...jobBody,
+                  '',
+                  '  # A comment that is not above a job',
+                  '',
+                  '# A comment at column 0 does not end the jobs block',
+                  `  # ${tag}: merge`,
+                  '  second:',
+                  ...jobBody,
+                  '',
+                  'defaults:',
+                  '  run:',
+                  '    shell: bash',
+                ],
               },
               'other-scope': {
                 '.github/workflows/other-scope.yml': workflow([
@@ -286,6 +307,33 @@ jobs:
                   ...jobBody,
                 ]),
               },
+              'untagged-job': {
+                '.github/workflows/pr-lint.yml': workflow([
+                  `  # ${tag}: merge`,
+                  '  tagged:',
+                  ...jobBody,
+                  '',
+                  '  untagged:',
+                  ...jobBody,
+                ]),
+              },
+              'untagged-job-comment': {
+                '.github/workflows/pr-lint.yml': workflow([
+                  '  untagged: # Builds the code',
+                  ...jobBody,
+                ]),
+              },
+              'untagged-job-quoted-key': {
+                '.github/workflows/pr-lint.yml': workflow([
+                  '  "untagged":',
+                  ...jobBody,
+                ]),
+              },
+              'untagged-job-value': {
+                '.github/workflows/pr-lint.yml': workflow([
+                  '  untagged: {}',
+                ]),
+              },
             };
 
             // Each fixture gets its own folder; a later step copies one at a time into the workspace root.
@@ -311,7 +359,7 @@ jobs:
             fs.rmSync(target, { recursive: true, force: true });
             fs.cpSync(path.join(process.env.RUNNER_TEMP, 'required-tags-fixtures', process.env.FIXTURE, '.github'), target, { recursive: true });
 
-      - name: "Clean fixture: every tag is valid"
+      - name: "Clean fixture: every tag is valid and every pr-lint.yml job has one"
         uses: ./template/.github/actions/check-required-tags
 
       - name: "Use fixture: tag with another scope"
@@ -542,7 +590,55 @@ jobs:
         continue-on-error: true
         uses: ./template/.github/actions/check-required-tags
 
-      - name: "Assert offending tags were detected"
+      - name: "Use fixture: pr-lint.yml job with no tag"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "untagged-job"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: pr-lint.yml job with no tag"
+        id: untagged-job
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: pr-lint.yml job with a comment after its key and no tag"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "untagged-job-comment"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: pr-lint.yml job with a comment after its key and no tag"
+        id: untagged-job-comment
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: pr-lint.yml job with a quoted key and no tag"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "untagged-job-quoted-key"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: pr-lint.yml job with a quoted key and no tag"
+        id: untagged-job-quoted-key
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Use fixture: pr-lint.yml job with a value on its line and no tag"
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FIXTURE: "untagged-job-value"
+        with:
+          script: *use-fixture
+
+      - name: "Offending fixture: pr-lint.yml job with a value on its line and no tag"
+        id: untagged-job-value
+        continue-on-error: true
+        uses: ./template/.github/actions/check-required-tags
+
+      - name: "Assert offending fixtures were detected"
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OTHER_SCOPE_OUTCOME: "${{steps.other-scope.outcome}}"
@@ -564,6 +660,10 @@ jobs:
           INLINE_VALUE_OUTCOME: "${{steps.inline-value.outcome}}"
           CRLF_OUTCOME: "${{steps.crlf.outcome}}"
           YAML_EXTENSION_OUTCOME: "${{steps.yaml-extension.outcome}}"
+          UNTAGGED_JOB_OUTCOME: "${{steps.untagged-job.outcome}}"
+          UNTAGGED_JOB_COMMENT_OUTCOME: "${{steps.untagged-job-comment.outcome}}"
+          UNTAGGED_JOB_QUOTED_KEY_OUTCOME: "${{steps.untagged-job-quoted-key.outcome}}"
+          UNTAGGED_JOB_VALUE_OUTCOME: "${{steps.untagged-job-value.outcome}}"
         with:
           script: |
             // Sort order: the order the offending fixture steps run in
@@ -587,6 +687,10 @@ jobs:
               { outcome: process.env.INLINE_VALUE_OUTCOME, message: 'Tag on a key with a value on its line was not detected' },
               { outcome: process.env.CRLF_OUTCOME, message: 'Bad tag in a file with CRLF line endings was not detected' },
               { outcome: process.env.YAML_EXTENSION_OUTCOME, message: 'Bad tag in a .yaml file was not detected' },
+              { outcome: process.env.UNTAGGED_JOB_OUTCOME, message: 'pr-lint.yml job with no tag was not detected' },
+              { outcome: process.env.UNTAGGED_JOB_COMMENT_OUTCOME, message: 'pr-lint.yml job with a comment after its key and no tag was not detected' },
+              { outcome: process.env.UNTAGGED_JOB_QUOTED_KEY_OUTCOME, message: 'pr-lint.yml job with a quoted key and no tag was not detected' },
+              { outcome: process.env.UNTAGGED_JOB_VALUE_OUTCOME, message: 'pr-lint.yml job with a value on its line and no tag was not detected' },
             ];
 
             const missed = checks.filter(check => check.outcome !== 'failure');
@@ -595,8 +699,8 @@ jobs:
             }
 
             if (missed.length !== 0) {
-              core.setFailed(`❌ ${missed.length} offending fixture tag(s) were not detected`);
+              core.setFailed(`❌ ${missed.length} offending fixture(s) were not detected`);
               return;
             }
 
-            core.info('✅ Every offending fixture tag was detected');
+            core.info('✅ Every offending fixture was detected');
