@@ -13,8 +13,13 @@ permissions:
   contents: read
   pull-requests: read
 
+# Only code events (opened, reopened, synchronize) share a group, so a push cancels the run for the previous head.
+# Every other event (edited, labeled, unlabeled, ready_for_review, unlocked) gets a group of its own, so it never
+# cancels a run and is never cancelled by one.
 concurrency:
-  group: "${{github.workflow}}-${{github.ref}}"
+  group: >-
+    ${{github.workflow}}-${{github.ref}}-${{contains(fromJSON('["opened","reopened","synchronize"]'), github.event.action)
+    && 'code' || github.run_id}}
   cancel-in-progress: true
 
 # Pull requests from forks are never passed a secret, even where the repository sends secrets to fork
