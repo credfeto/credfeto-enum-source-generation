@@ -34,8 +34,14 @@ env:
   # changelog-has-no-placeholders jobs.
   CHANGELOG_TOOL_TIMEOUT_MINUTES: "10"
 
+# Every job in this file must have the '# @@required: merge' tag on the line above it, because branch protection is
+# synced from the tags: a job without one still runs and can fail, but does not stop the pull request being merged.
 jobs:
-  repo-info:
+  # @@required: merge
+  pr-state:
+    # The event payload's draft flag can be stale when ready_for_review races another event on the same pull
+    # request, and the run that survives the concurrency cancel may be the stale one. The draft-gated jobs read
+    # the live state from here instead, so a ready pull request always runs them whichever run survives.
     runs-on: &check-runner >-
       ${{github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name != github.repository
@@ -44,82 +50,6 @@ jobs:
       && fromJSON(vars.CHECK_ENVIRONMENT)
       || vars.CHECK_ENVIRONMENT
       || 'ubuntu-latest')}}
-    outputs:
-      is_template: "${{steps.visibility.outputs.is-template}}"
-    # Sort order: execution order
-    steps:
-      - name: "Initialise Workspace"
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
-
-      - name: "Set Active Environment"
-        shell: bash
-        run: |
-          {
-            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
-            echo "ACTIVE_HOSTNAME=$HOSTNAME"
-            echo "ACTIVE_USER=$USER"
-          } >> "$GITHUB_ENV"
-
-      - name: "Checkout Source"
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          clean: true
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: "Check repo visibility"
-        id: visibility
-        uses: ./.github/actions/check-repo-visibility
-
-  info:
-    # Sort order: alphabetical, ascending, case-insensitive
-    needs: [repo-info]
-    if: needs.repo-info.outputs.is_template == 'true'
-    runs-on: *check-runner
-    # Sort order: execution order
-    steps:
-      - name: "Initialise Workspace"
-        if: runner.environment == 'self-hosted'
-        shell: bash
-        run: sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE"
-
-      - name: "Set Active Environment"
-        shell: bash
-        run: |
-          {
-            echo "ACTIVE_RUNNER_NAME=$RUNNER_NAME"
-            echo "ACTIVE_HOSTNAME=$HOSTNAME"
-            echo "ACTIVE_USER=$USER"
-          } >> "$GITHUB_ENV"
-
-      - name: "Info"
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            core.info(`Branch: ${process.env.GITHUB_HEAD_REF}`);
-            core.info(`Base Branch: ${process.env.GITHUB_BASE_REF}`);
-            core.info(`Repo: ${context.repo.owner}/${context.repo.repo}`);
-            core.info(`Owner: ${context.repo.owner}`);
-
-            await core.summary
-              .addHeading('Info')
-              // Sort order: header row first, then the rows in display order; each row is the property, then its value
-              .addTable([
-                [{data: 'Property', header: true}, {data: 'Value', header: true}],
-                ['Branch', `${process.env.GITHUB_HEAD_REF}`],
-                ['Base Branch', `${process.env.GITHUB_BASE_REF}`],
-                ['Repo', `${context.repo.owner}/${context.repo.repo}`],
-                ['Owner', `${context.repo.owner}`],
-              ])
-              .write();
-  # @@required: merge
-  pr-state:
-    # The event payload's draft flag can be stale when ready_for_review races another event on the same pull
-    # request, and the run that survives the concurrency cancel may be the stale one. The draft-gated jobs read
-    # the live state from here instead, so a ready pull request always runs them whichever run survives.
-    runs-on: *check-runner
     outputs:
       is_draft: "${{steps.live-state.outputs.is-draft}}"
     # Sort order: execution order
@@ -648,6 +578,7 @@ jobs:
       - name: "Check for prohibited files"
         uses: ./.github/actions/check-no-prohibited-files
 
+  # @@required: merge
   no-em-dashes:
     # Check that no tracked file in the whole repository contains an em dash or an en dash
     # Sort order: alphabetical, ascending, case-insensitive
@@ -748,8 +679,8 @@ jobs:
 
   # @@required: merge
   required-tags-valid:
-    # Check that every required tag on a job has the merge scope, because branch protection is synced from the tags only
-    # after the merge; a job with no tag is valid
+    # Check that every required tag on a job has the merge scope and that every job in this file has one, because branch
+    # protection is synced from the tags only after the merge; a job with no tag is valid in any other workflow
     # Sort order: alphabetical, ascending, case-insensitive
     needs: [pr-state]
     if: needs.pr-state.outputs.is_draft == 'false'
