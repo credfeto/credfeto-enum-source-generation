@@ -1,7 +1,7 @@
---- # Fail if any @@required tag in a workflow is not a valid merge tag on a job
+--- # Fail if any @@required tag in a workflow is not a valid merge tag on a job, or a job in pr-lint.yml has no tag
 # Maintain in repo: funfair-server-template
 name: "Check Required Tags"
-description: "Fails if an @@required tag in any workflow is not '# @@required: merge' on the line above a job"
+description: "Fails if an @@required tag in any workflow is not '# @@required: merge' on the line above a job, or a job in pr-lint.yml has no tag"
 
 runs:
   using: "composite"
@@ -16,25 +16,32 @@ runs:
 
           const workflowsDir = path.join('.github', 'workflows');
 
+          // Every job in this workflow must have a tag, because an untagged job can fail without stopping the merge. In any
+          // other workflow a tag is optional.
+          const allJobsTaggedWorkflow = 'pr-lint.yml';
+
           // The branch-protection-sync action runs this check first, then makes the job below each tag a required check, so
-          // these are the only tag rules. A tag in any other case, after more than one # or at the end of another line is
+          // these are the only rules for a tag. A tag in any other case, after more than one # or at the end of another line is
           // matched too, so it is reported rather than its required check being silently dropped.
           const tagMarker = /^\s*(#[#\s]*)(@@required)\b(.*)$/i;
           const trailingTag = /^\s*[^\s#].*\s#[#\s]*@@required\b/i;
           const tagScope = /^:\s*(\S+)\s*$/;
           const jobKey = /^ {2}[A-Za-z0-9_.-]+:\s*$/;
+          // A job key in any form, such as quoted or followed by a comment or a value, so no untagged job goes unnoticed. The
+          // sync can only read the strict form above, so a tag on any other form is still reported as an invalid tag.
+          const anyJobKey = /^ {2}[^\s#]/;
           // Blank lines and comments at column 0 do not end a top-level block.
           const topLevelLine = /^[^\s#]/;
           const jobsLine = /^jobs:(?:\s+#.*|\s*)$/;
 
-          // For each line, whether it is a job key: a key indented by two spaces inside the top-level jobs block.
-          const findJobKeys = lines => {
+          // For each line, whether it is inside the top-level jobs block and matches the given job key pattern.
+          const findJobKeys = (lines, keyPattern) => {
             let inJobs = false;
             return lines.map(line => {
               if (topLevelLine.test(line)) {
                 inJobs = jobsLine.test(line);
               }
-              return inJobs && jobKey.test(line);
+              return inJobs && keyPattern.test(line);
             });
           };
 
@@ -58,13 +65,39 @@ runs:
             ];
           };
 
-          const findViolations = content => {
-            const lines = content.split(/\r?\n/);
-            const jobKeys = findJobKeys(lines);
+          const findInvalidTags = lines => {
+            const jobKeys = findJobKeys(lines, jobKey);
             return lines.flatMap((line, index) => {
               const problems = problemsWith(line, jobKeys[index + 1]);
-              return problems.length === 0 ? [] : [{ startLine: index + 1, problems }];
+              return problems.length === 0
+                ? []
+                : [{
+                  startLine: index + 1,
+                  message: `Invalid @@required tag, expected '# @@required: merge' directly above a job: ${problems.join('; ')}.`,
+                }];
             });
+          };
+
+          // A job with an attempted tag is left out even when the tag is not valid, because findInvalidTags reports that tag.
+          const findUntaggedJobs = lines => {
+            const jobKeys = findJobKeys(lines, anyJobKey);
+            return lines.flatMap((line, index) => {
+              if (!jobKeys[index] || tagMarker.test(lines[index - 1]) || trailingTag.test(line)) {
+                return [];
+              }
+
+              return [{
+                startLine: index + 1,
+                message: `Missing @@required tag, every job in ${allJobsTaggedWorkflow} must have '# @@required: merge' directly above it.`,
+              }];
+            });
+          };
+
+          const findViolations = file => {
+            const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+            const untaggedJobs = path.basename(file) === allJobsTaggedWorkflow ? findUntaggedJobs(lines) : [];
+            // Sort order: invalid tags first, then untagged jobs
+            return [...findInvalidTags(lines), ...untaggedJobs];
           };
 
           const files = fs.readdirSync(workflowsDir)
@@ -74,14 +107,14 @@ runs:
 
           let total = 0;
           for (const file of files) {
-            for (const { startLine, problems } of findViolations(fs.readFileSync(file, 'utf8'))) {
-              core.error(`Invalid @@required tag, expected '# @@required: merge' directly above a job: ${problems.join('; ')}.`, { file, startLine });
+            for (const { startLine, message } of findViolations(file)) {
+              core.error(message, { file, startLine });
               total++;
             }
           }
 
           if (total > 0) {
-            core.setFailed(`❌ Found ${total} invalid @@required tag(s).`);
+            core.setFailed(`❌ Found ${total} invalid or missing @@required tag(s).`);
           } else {
-            core.info("✅ Every @@required tag is '# @@required: merge' directly above a job.");
+            core.info(`✅ Every @@required tag is '# @@required: merge' directly above a job, and no job in ${allJobsTaggedWorkflow} is untagged.`);
           }
