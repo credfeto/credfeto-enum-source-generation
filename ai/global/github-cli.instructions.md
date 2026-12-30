@@ -2,7 +2,7 @@
 
 [Back to Global Instructions Index](index.md)
 
-Reference for every GitHub operation used across this instruction set: the `cfwf` MCP tools that cover them, and the few `cfwf` command-line forms that remain. Other files describe **when**/**why** to call them (see [task-workflow.instructions.md](task-workflow.instructions.md) and [agent-roles.instructions.md](agent-roles.instructions.md)); this file is the single source of truth for **which tool to call and with which arguments**. A tool's loaded schema is authoritative for its parameters and the results it returns.
+Reference for every GitHub operation used across this instruction set: the `cfwf` MCP tools that cover them. Other files describe **when**/**why** to call them (see [task-workflow.instructions.md](task-workflow.instructions.md) and [agent-roles.instructions.md](agent-roles.instructions.md)); this file is the single source of truth for **which tool to call and with which arguments**. A tool's loaded schema is authoritative for its parameters and the results it returns.
 
 Always pass `repo` (`<owner>/<repo>`) explicitly rather than relying on the current directory's remote. Every `cfwf` tool requires it, and it keeps every call proxy-compatible (see below).
 
@@ -26,14 +26,14 @@ Call `mcp__cfwf__auth_status`. It returns the authenticated login, the host and 
 ## Choosing a GitHub Tool (MANDATORY)
 
 - **P0.** **Use the `cfwf` MCP server's tools** (the managed `cfwf` MCP server, whose tools appear as `mcp__cfwf__*`) for every GitHub operation. They return structured results, with no shell quoting, command allowlist, exit-code reading or output parsing.
-- **P1.** **The `cfwf` command line is retired for agents.** The only command-line forms still allowed are `cfwf-task-wait --output <file> --timeout 570`, for background Bash commands only (see [Finishing background work before handing back](task-workflow.instructions.md#cfwf-task-wait)), `cfwf workflow-status --set`/`--check` (see [Workflow Board](agent-roles.instructions.md#workflow-board)), `cfwf issue plan-status` and `cfwf pr finalise-dependency`. Every other `cfwf <group> <command>` is refused by the agent container's hooks.
+- **P1.** **The `cfwf` command line is retired for agents.** The only command-line form still allowed is `cfwf-task-wait --output <file> --timeout 570`, for background Bash commands only (see [Finishing background work before handing back](task-workflow.instructions.md#cfwf-task-wait)). Every `cfwf <group> <command>` is refused by the agent container's hooks; the Workflow board is read and set with the MCP tools in [Workflow Board](agent-roles.instructions.md#workflow-board).
 - **P2.** If the `cfwf` MCP server is not connected in this session, or the operation you need has no `mcp__cfwf__` tool, stop and report the gap: never fall back to a retired command-line form. A configured server that failed to connect is a fault to fix, not a missing capability.
 
 The tool for an operation is named after the command it replaced: `cfwf <group> <command>` is `mcp__cfwf__<group>_<command>`, with hyphens turned into underscores. For example, `mcp__cfwf__pr_view`, `mcp__cfwf__pr_hand_off` and `mcp__cfwf__comment_add`. A tool's parameters are camelCase: `repo`, `pr` and `issue` name the item, a flag such as `assignSelf` is a boolean, an option that could be given more than once is a list named in the plural (for example `fields` or `labels`), and text (a comment, body or description) is a string parameter (`body`, `description`). Load the `cfwf` MCP tools as [Load Deferred MCP Tools Before Their First Call](tool-preferences.instructions.md#load-deferred-mcp-tools-before-their-first-call-mandatory) describes, and read each tool's schema rather than guessing its parameters.
 
 These operations have **no MCP tool**: reading the Actions runs on a merged PR's merge commit (the retired `cfwf pr post-merge-runs`), reading one comment by its id (the retired `cfwf comment view`) and editing a posted comment (the retired `cfwf comment edit`). When a task needs one of them, stop and report the gap; never use the retired command.
 
-When you run one of the remaining command-line forms, run **one per Bash call**, on its own: no `;`, `&&`, `|` or `echo exit=$?` around it. Read its exit code from the tool result. A compound command that contains `cfwf` is refused in unattended runs and stalls the session. When you need several facts about a PR at once (its metadata, board status, check verdict, when it was marked ready, recent comment activity), call `mcp__cfwf__pr_status` once instead of several tools: it exists so you never need to chain them.
+When you run `cfwf-task-wait`, run it **in its own Bash call**: no `;`, `&&`, `|` or `echo exit=$?` around it. Read its exit code from the tool result. A compound command that contains it is refused in unattended runs and stalls the session. When you need several facts about a PR at once (its metadata, board status, check verdict, when it was marked ready, recent comment activity), call `mcp__cfwf__pr_status` once instead of several tools: it exists so you never need to chain them.
 
 There is no other route to GitHub for agents. `cfwf` (in the `credfeto/credfeto-orchestrator` agent image) is where every GitHub operation an agent needs is provided as a standardised, pre-canned tool. If the `cfwf` MCP server is not connected or a tool fails, follow [Missing CLI Tools](task-workflow.instructions.md#missing-cli-tools-mandatory) and report it.
 
@@ -56,7 +56,7 @@ Never hand-assemble a complex or multi-step operation from repeated calls, such 
 
 - **Create** (title per Issue Titles below; also puts it on the Workflow board as Not Started): `mcp__cfwf__issue_create` with `repo`, `priority` (`Security`, `Urgent`, `High`, `Medium` or `Low`), `title` (`<prefix>: <concise title>`), `body` and, optionally, `labels`.
 - **View** (title, state, labels, assignees, then the body; `comments` adds the comments): `mcp__cfwf__issue_view` with `repo`, `issue` and, optionally, `comments`.
-- **Plan status** (whether it has a plan, whether it is Blocked, and who commented since the plan): `cfwf issue plan-status --repo <owner>/<repo> --issue <number>`, one of the remaining command-line forms.
+- **Plan status** (whether it has a plan, whether it is Blocked, and who commented since the plan): `mcp__cfwf__issue_plan_status` with `repo` and `issue`. **Whether the latest plan has been approved** by a trusted comment: `mcp__cfwf__issue_plan_approval` with `repo` and `issue`.
 - **List open issues**, highest priority first: `mcp__cfwf__issue_list` with `repo`. **Search** one repository's issues: `mcp__cfwf__issue_search` with `repo`, `text` and, optionally, `state` (`open`, `closed` or `all`).
 - **Edit**: `mcp__cfwf__issue_edit` with `repo`, `issue` and `assignSelf` to assign yourself, or `title` and/or `body` (which replaces the whole body).
 - **Comment**: `mcp__cfwf__comment_add` with `repo`, `issue` and `body`. A posted comment cannot be edited, because no MCP tool covers it: post a short correcting comment instead.
@@ -67,7 +67,7 @@ Never hand-assemble a complex or multi-step operation from repeated calls, such 
 - **Link a sub-issue** to its parent (both in the same repository): `mcp__cfwf__issue_add_sub_issue` with `repo`, `issue` (the parent) and `subIssue` (the child).
 - **Label history** (when each label was added or removed, and by whom): `mcp__cfwf__label_history` with `repo`, `issue` or `pr`, and, optionally, `label`.
 
-Labels are in [Labels](#labels). `cfwf issue plan-status` lists who commented after the plan, without the bodies; read the bodies with `mcp__cfwf__issue_view` with `comments` and `since` set to the plan's time.
+Labels are in [Labels](#labels). `mcp__cfwf__issue_plan_status` lists who commented after the plan, without the bodies; read the bodies with `mcp__cfwf__issue_view` with `comments` and `since` set to the plan's time.
 
 ### Issue Titles (MANDATORY)
 
@@ -80,13 +80,9 @@ Every issue title, in any repository, is `prefix: text` or `prefix(name): text`.
 
 ### Adding an Issue to the Workflow Project
 
-Every issue raised must be on the "Workflow" project linked to the repository it was raised in (see [task-workflow.instructions.md](task-workflow.instructions.md#workflow-project-board-mandatory)). `mcp__cfwf__issue_create` does this itself, as Not Started, so there is nothing more to run. Only for an issue created some other way, add it immediately after creation, and only then: `--set` overwrites the status of an item already on the board, so never re-run it on an existing issue to "make sure":
+Every issue raised must be on the "Workflow" project linked to the repository it was raised in (see [task-workflow.instructions.md](task-workflow.instructions.md#workflow-project-board-mandatory)). `mcp__cfwf__issue_create` does this itself, as Not Started, so there is nothing more to run. Only for an issue created some other way, add it immediately after creation, and only then, with `mcp__cfwf__workflow_status_set` with `repo`, `issue` and `status` `Not Started`: it overwrites the status of an item already on the board, so never re-run it on an existing issue to "make sure".
 
-```bash
-cfwf workflow-status --set --repo <owner>/<repo> --issue <number> --status "Not Started"
-```
-
-The other board commands are in [agent-roles.instructions.md](agent-roles.instructions.md#workflow-board). The lifecycle tools that already move the board, and so need no separate `--set` after them, are listed in [Lifecycle Commands That Move the Board](agent-roles.instructions.md#lifecycle-commands-that-move-the-board); a board update that is unavailable or denied is skipped silently, as [Board Updates Are Best-Effort](agent-roles.instructions.md#board-updates-are-best-effort) describes.
+The other board tools are in [agent-roles.instructions.md](agent-roles.instructions.md#workflow-board). The lifecycle tools that already move the board, and so need no separate `mcp__cfwf__workflow_status_set` after them, are listed in [Lifecycle Commands That Move the Board](agent-roles.instructions.md#lifecycle-commands-that-move-the-board); a board update that is unavailable or denied is skipped silently, as [Board Updates Are Best-Effort](agent-roles.instructions.md#board-updates-are-best-effort) describes.
 
 ## Pull Requests
 
@@ -170,6 +166,6 @@ Check here before assuming a `cfwf` tool or parameter exists.
 
 - **Text is a string parameter.** Every body, description and comment is passed as `body`/`description`; see [Comment and Body Text](#comment-and-body-text-mandatory-heredoc-never-n).
 
-- **The Claude Code hooks reject some shell shapes outright**, such as `env`/`unset` wrappers and the `xargs` and loop shapes covered by [Ad-Hoc Commands Never Use `xargs` or `while IFS= read` Loops](claude-hooks.instructions.md#ad-hoc-commands-never-use-xargs-or-while-ifs-read-loops-mandatory). Run the remaining `cfwf` command-line forms directly and scope them with their own flags (for example `--repo <owner>/<repo>`) rather than wrapping them to set or clear a variable.
+- **The Claude Code hooks reject some shell shapes outright**, such as `env`/`unset` wrappers and the `xargs` and loop shapes covered by [Ad-Hoc Commands Never Use `xargs` or `while IFS= read` Loops](claude-hooks.instructions.md#ad-hoc-commands-never-use-xargs-or-while-ifs-read-loops-mandatory). Run `cfwf-task-wait` directly and scope it with its own flags rather than wrapping it to set or clear a variable.
 
 When a tool's exact parameters are uncertain, load and read its schema rather than guessing from memory or from a similar-looking tool.
