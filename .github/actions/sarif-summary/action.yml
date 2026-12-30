@@ -49,6 +49,11 @@ runs:
           const workspacePrefix = `file://${process.env.GITHUB_WORKSPACE}/`;
           const toRepoRelativeUri = uri => uri.startsWith(workspacePrefix) ? decodeURIComponent(uri.slice(workspacePrefix.length)) : uri;
 
+          // Findings in build output or generator-emitted files cannot be fixed by editing
+          // the repository, so they are counted but not listed or treated as errors.
+          const generatedFileSuffix = /\.(g|g\.i|designer|generated|assemblyinfo)\.cs$/i;
+          const isGeneratedCode = uri => /(^|\/)(obj|bin)\//i.test(uri) || generatedFileSuffix.test(uri);
+
           let entries;
           try {
             entries = fs.readdirSync(resultsDir);
@@ -69,6 +74,7 @@ runs:
 
           const rows = [];
           let errorCount = 0;
+          let generatedCount = 0;
 
           for (const file of files) {
             const source = file.replace(/\.sarif$/, '');
@@ -86,10 +92,15 @@ runs:
                   continue;
                 }
 
-                const suppressed = (result.suppressions ?? []).length > 0;
-                const isError = result.level === 'error' && !suppressed;
                 const location = result.locations?.[0]?.physicalLocation;
                 const uri = location?.artifactLocation?.uri ? toRepoRelativeUri(location.artifactLocation.uri) : '-';
+                if (isGeneratedCode(uri)) {
+                  generatedCount++;
+                  continue;
+                }
+
+                const suppressed = (result.suppressions ?? []).length > 0;
+                const isError = result.level === 'error' && !suppressed;
                 const line = location?.region?.startLine ?? '-';
                 const message = (result.message?.text ?? '-').replace(/\r?\n|\t/g, ' ').replace(/\|/g, '\\|');
 
@@ -101,18 +112,24 @@ runs:
             }
           }
 
-          // A header-only table for zero rows reads as a broken report; match the "no
-          // findings" message the PR-comment step below already uses for the same state.
-          const table = rows.length === 0
-            ? [`## ${title}`, '', '✅ No findings.', ''].join('\n')
+          // A header-only table for zero rows reads as a broken report, so say "no findings"
+          // instead. The blank line before the generated-code note stops markdown reading it
+          // as another table row.
+          const findings = rows.length === 0
+            ? ['✅ No findings.']
             : [
-                `## ${title}`,
-                '',
                 '| Source | Rule | Level | File | Line | Suppressed | Message |',
                 '| --- | --- | --- | --- | --- | --- | --- |',
                 ...rows,
-                '', // trailing newline so content appended after this table doesn't glue onto the last row
-              ].join('\n');
+              ];
+          const generatedNote = generatedCount > 0 ? ['', `${generatedCount} finding(s) in generated code not shown`] : [];
+          const table = [
+            `## ${title}`,
+            '',
+            ...findings,
+            ...generatedNote,
+            '', // trailing newline so content appended after this table doesn't glue onto the last row
+          ].join('\n');
 
           const tmpDir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'sarif-summary-'));
           const tableFile = path.join(tmpDir, 'table.md');
@@ -121,7 +138,7 @@ runs:
           core.setOutput('table-file', tableFile);
           core.setOutput('row-count', String(rows.length));
           core.setOutput('error-count', String(errorCount));
-          core.info(`✅ ${logTitle}: ${rows.length} finding(s), ${errorCount} error-level`);
+          core.info(`✅ ${logTitle}: ${rows.length} finding(s), ${errorCount} error-level, ${generatedCount} in generated code not shown`);
 
     - name: "Post job summary"
       if: "${{!cancelled() && steps.build-table.outputs.table-file != ''}}"
@@ -218,9 +235,7 @@ runs:
             return;
           }
 
-          const body = rowCount === 0
-            ? `${marker}\n## ${title}\n\n✅ No findings.`
-            : `${marker}\n${fs.readFileSync(process.env.TABLE_FILE, 'utf8')}`;
+          const body = `${marker}\n${fs.readFileSync(process.env.TABLE_FILE, 'utf8')}`;
           const commentBody = body.length > MAX_BODY_LENGTH
             ? `${body.slice(0, MAX_BODY_LENGTH)}\n\n_… truncated, see the job summary for the full table._`
             : body;
