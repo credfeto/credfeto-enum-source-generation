@@ -335,6 +335,9 @@ src/Data
 # Jetbrains
 .idea
 
+# VSCODE
+.vscode
+
 # Lock files
 *.lock
 
