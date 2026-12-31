@@ -11,17 +11,17 @@ inputs:
   version:
     description: "Hadolint release version to install, without the leading v"
     required: false
-    default: "2.19.0"
+    default: "2.20.0"
   # version-checksum: version asset=hadolint-linux-arm64
   sha256-aarch64:
     description: "SHA-256 of the hadolint-linux-arm64 release asset for version"
     required: false
-    default: "368ae353a7d9f473ec00c641b0d4940de3ee81f51396b8b6aec1e13201b7d89d"
+    default: "9c0791d5c7321fcfdf12ff0371bbda9ae21af41e64abd2b9fda2a2cc43b421f6"
   # version-checksum: version asset=hadolint-linux-x86_64
   sha256-x86_64:
     description: "SHA-256 of the hadolint-linux-x86_64 release asset for version"
     required: false
-    default: "be87c92c3ffa61ebaaa241784b133250fdc024f3c15c3b86a02137d967af599c"
+    default: "dd80566ef40c34262073b2a01cef83e1d7c7aabafcc389723cc8e2d8a1688c3a"
 
 runs:
   using: composite
