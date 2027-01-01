@@ -33,7 +33,7 @@ public sealed class EnumGetNameTests
     [Fact]
     public void GetNameForObsoleteValueThrows()
     {
-        // ExampleEnumValues.TWO (value 2) is not included in the generated switch — treat as out-of-range
+        // ExampleEnumValues.TWO (value 2) is not included in the generated switch - treat as out-of-range
         const ExampleEnumValues twoByValue = (ExampleEnumValues)2;
 #if NET7_0_OR_GREATER
         Assert.Throws<UnreachableException>(() => twoByValue.GetName());
