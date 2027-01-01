@@ -72,7 +72,7 @@ public sealed class FieldSymbolExtensionsTests : TestBase
         // B = A pattern: B has equalsValueIdentifier pointing to A, and A was already seen as a member name
         IFieldSymbol fieldB = MakeField("B", constantValue: 0);
 
-        // Pre-populate names with "A" — simulating that A was already resolved as a member name
+        // Pre-populate names with "A" - simulating that A was already resolved as a member name
         HashSet<string> names = [with(System.StringComparer.Ordinal), "A"];
         Dictionary<string, string> equalsIdentifiers = new(System.StringComparer.Ordinal) { ["B"] = "A" };
 

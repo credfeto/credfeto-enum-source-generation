@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
@@ -34,7 +34,7 @@ public sealed class EnumGetDescriptionTests
     [Fact]
     public void GetDescriptionForObsoleteValueThrows()
     {
-        // ExampleEnumValues.TWO (value 2) is excluded from the generated switch — falls through to GetName which throws
+        // ExampleEnumValues.TWO (value 2) is excluded from the generated switch - falls through to GetName which throws
         const ExampleEnumValues twoByValue = (ExampleEnumValues)2;
 #if NET7_0_OR_GREATER
         Assert.Throws<UnreachableException>(() => twoByValue.GetDescription());

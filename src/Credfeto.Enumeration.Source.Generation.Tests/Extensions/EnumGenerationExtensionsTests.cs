@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Credfeto.Enumeration.Source.Generation.Extensions;
@@ -131,7 +131,7 @@ public sealed class EnumGenerationExtensionsTests : TestBase
         ClassNameOnlyFormatter formatter = new(enumGeneration);
         IReadOnlyList<string> result = enumGeneration.GetDescriptionCaseOptions(formatter);
 
-        // Only memberB (B) should appear — obsoleteMember is filtered out
+        // Only memberB (B) should appear - obsoleteMember is filtered out
         Assert.Single(result);
         Assert.Contains("B", result[0], System.StringComparison.Ordinal);
     }
