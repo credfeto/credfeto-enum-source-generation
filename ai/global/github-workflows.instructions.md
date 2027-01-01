@@ -60,10 +60,11 @@ Do not replace these; specialised tooling required:
 - **Git operations** (rebase, auto-commit): `stefanzweifel/git-auto-commit-action`, `bbeesley/gha-auto-dependabot-rebase`
 - **Security scanning**: `trufflesecurity/trufflehog`, `aquasecurity/trivy-action`, `anchore/sbom-action`
 - **Signing**: `sigstore/cosign-installer`
-- **Multi-language linting**: `super-linter/super-linter`
 - **Complex config-driven label sync**: `crazy-max/ghaction-github-labeler`
 
 `anchore/sbom-action` is allowlisted as the specialised tooling for Syft-based SBOM generation: verified publisher (Anchore, Inc.), actively maintained, and the canonical purpose-built SBOM tool. A hand-rolled `curl`-based Syft binary install is not an acceptable substitute: it has no retry logic and fails transiently. `anchore/scan-action` (Grype-based vulnerability scanning) is deliberately **not** allowlisted: it duplicates `aquasecurity/trivy-action`'s already-allowlisted vulnerability-scanning role, with no demonstrated need for a second scanner or Grype's separate vulnerability feed; revisit if a concrete need emerges.
+
+Linting does not use `super-linter/super-linter`. Use per-tool composite actions that install each linter inline (pip, npm, or verified GitHub release binaries) at versions pinned as `action.yml` input defaults, kept current by a scheduled bump workflow. The tool set mirrors the "Super-linter equivalent" table in credfeto-global-pre-commit's README.
 
 `sigstore/cosign-installer` is allowlisted as the specialised tooling for signing container images: verified publisher (Sigstore), actively maintained, and the canonical way to install a verified `cosign` binary. A hand-rolled `curl`-based `cosign` install is not an acceptable substitute, because it skips the verification the action performs. Pin the `cosign-release` input explicitly: cosign v3.1.5 deprecates `--tlog-upload` and `--use-signing-config`, which key-based private signing depends on, so an unpinned release can change signing behaviour without a workflow change.
 
@@ -247,7 +248,7 @@ Steps with side effects are never dead:
 - `actions/setup-dotnet` / `actions/setup-node`: installs a runtime
 - `trufflesecurity/trufflehog`: fails the job if secrets are found
 - `aquasecurity/trivy-action`: fails the job if vulnerabilities are found
-- `super-linter/super-linter`: fails the job on lint errors
+- Linter steps (per-tool composite actions): fail the job on lint errors
 - Any step writing to `$GITHUB_ENV` as its primary purpose
 
 ## Checkout Configuration
