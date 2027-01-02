@@ -54,7 +54,6 @@ Load these only when the work involves the relevant technology or context.
 | [agent-roles.instructions.md](agent-roles.instructions.md) | You are acting as a named agent (Orchestrator, Code Writer, Code Tester, etc.) | Detailed per-agent responsibilities and behaviour, including the Workflow board (`mcp__cfwf__workflow_status_set`/`_check`) and re-reading an item's live state after commenting on it |
 | [changelog.instructions.md](changelog.instructions.md) | You need to add or update a changelog entry, or you are the Changelog agent | Format, tooling (`changelog` MCP tools first, `dotnet changelog` CLI as fallback), when to add entries, add/remove commands |
 | [git-commits.instructions.md](git-commits.instructions.md) | You are about to commit, or you are the Committer agent | Commit size rules, empty commit check, push cadence, Conventional Commits format, pattern sweep commit body (per-file rationale) |
-| [gitignore.instructions.md](gitignore.instructions.md) | Any `.gitignore` file is being created or modified | IDE file exclusions, root `.gitignore` ownership, consistency checks |
 | [language.instructions.md](language.instructions.md) | Writing code, documentation, comments, or commit messages | UK English for docs/comments; platform convention for identifiers; no em dash characters |
 
 ## Reference Files (Load on Demand)
